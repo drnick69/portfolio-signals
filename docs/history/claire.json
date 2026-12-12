@@ -1,6 +1,6 @@
 {
-  "generated_at": "2026-12-11T05:50:42.677Z",
-  "signal_date": "2026-12-11",
+  "generated_at": "2026-12-12T05:48:16.475Z",
+  "signal_date": "2026-12-12",
   "portfolio": [
     "LHX",
     "ASML",
@@ -22,117 +22,124 @@
     "samples_requested": 3,
     "samples_ok": 3
   },
+  "run_note": "Heads up: today's update only covers 13 of the usual 15 holdings. Thermo Fisher Scientific and Coca-Cola FEMSA weren't scored because of a technical problem on our side — nothing to do with the companies themselves.",
   "data_quality": {
     "expected": 15,
-    "scored": 15,
-    "missing": [],
-    "failures": {},
-    "complete": true
+    "scored": 13,
+    "missing": [
+      "TMO",
+      "KOF"
+    ],
+    "failures": {
+      "TMO": "Invalid structure",
+      "KOF": "Invalid structure"
+    },
+    "complete": false
   },
   "summaries": {
     "LHX": {
-      "sentence": "L3Harris is down about 30% from its high, which is unusually steep for a steady defense company — nothing has really changed about its business, and military spending is still rising, so this looks more like the stock being out of favor than any trouble at the company.",
+      "sentence": "L3Harris barely moved, and the backdrop for defense spending is still strong, but the real sticking point is that they keep less profit from each dollar of sales than the bigger defense contractors do — likely still digesting their rocket-motor acquisition and supply-chain snags.",
       "recommendation": "BUY",
       "composite_score": -26,
-      "signal_date": "2026-12-11",
-      "gate": "soft"
+      "signal_date": "2026-12-12",
+      "gate": "pass"
     },
     "ASML": {
-      "sentence": "ASML slipped again and is now well below its recent peak, but nothing has changed about the fact that they're the only company in the world making a certain essential chipmaking machine — these swings come and go.",
+      "sentence": "ASML bounced over 5% but is still well off its high from earlier in the year — nothing's wrong with the business, as they remain the only company on earth that makes a certain essential chipmaking machine, demand just comes in waves.",
       "recommendation": "HOLD",
-      "composite_score": -15,
-      "signal_date": "2026-12-11",
+      "composite_score": -16,
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "LIN": {
-      "sentence": "No update today.",
+      "sentence": "Linde is quiet, with industrial gas demand steady as ever, and it's actually holding up a touch better than its two closest rivals during a weak stretch for the broader market.",
       "recommendation": "HOLD",
-      "composite_score": -7,
-      "signal_date": "2026-12-11",
-      "gate": "fallback"
+      "composite_score": -5,
+      "signal_date": "2026-12-12",
+      "gate": "pass"
     },
     "MSFT": {
-      "sentence": "Microsoft is down from its high but has been lagging its peers a bit lately — the Azure cloud and AI story keeps grinding along without much drama.",
+      "sentence": "Microsoft has drifted down and lagged its peers lately, but the AI cloud story keeps grinding along without drama — this looks more like the stock cooling off than anything changing in the business.",
       "recommendation": "BUY",
       "composite_score": -38,
-      "signal_date": "2026-12-11",
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "TMO": {
-      "sentence": "No update today.",
-      "recommendation": "HOLD",
-      "composite_score": -14,
-      "signal_date": "2026-12-11",
-      "gate": "fallback"
+      "sentence": "Thermo Fisher Scientific didn't get scored in today's run because of a technical problem on our side — nothing happened to the company itself. It should be back in tomorrow's update.",
+      "recommendation": null,
+      "composite_score": null,
+      "signal_date": "2026-12-12",
+      "gate": "missing"
     },
     "CVX": {
-      "sentence": "Chevron is roughly flat; its profits look big right now mostly because Persian Gulf tensions have pushed oil far above normal, so this isn't the company itself getting better — the thing to watch is whether that extra cash reaches shareholders and whether its Kazakhstan export pipeline keeps flowing.",
+      "sentence": "Chevron fell about 5.5% this week, which is mostly the extra war-driven oil price draining back out rather than anything wrong with the company — at the ordinary oil price they actually plan around, this isn't the bargain the headline profits make it look like.",
       "recommendation": "HOLD",
-      "composite_score": -1,
-      "signal_date": "2026-12-11",
+      "composite_score": -9,
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "NOW": {
-      "sentence": "ServiceNow has fallen hard — down more than half from its high — which is dramatic for a company whose corporate and government customers keep signing long-term contracts for its workflow and AI tools, so the question is whether something has genuinely cracked or whether the market has just gotten gloomy about it.",
+      "sentence": "ServiceNow has been hit hard, down more than half from its high, even though big companies and government agencies keep signing up for its workflow and AI tools on long multi-year contracts — this is a brutal stretch for the stock, not yet a sign the business has cracked.",
       "recommendation": "BUY",
-      "composite_score": -27,
-      "signal_date": "2026-12-11",
+      "composite_score": -32,
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "GLNCY": {
-      "sentence": "Glencore eased back with the rest of the mining names, but its commodity-trading arm keeps throwing off enough cash to support a hefty dividend, which is the main attraction here.",
+      "sentence": "Glencore is flat, and the thing worth knowing is that its big dividend is well-supported because its commodity-trading arm throws off steady cash even when mining prices are low.",
       "recommendation": "HOLD",
       "composite_score": -15,
-      "signal_date": "2026-12-11",
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "MLM": {
-      "sentence": "Martin Marietta slipped a little, but the price it actually gets per ton of crushed stone is still creeping up — the headline price drop is just a quirk of which products sold that quarter, not real weakness.",
+      "sentence": "Martin Marietta rose over 3%, and the part that matters is that the price they get per ton of crushed stone keeps creeping up faster than their costs — a reported dip in the average price is just a mix of what sold, not actual weakness.",
       "recommendation": "BUY",
-      "composite_score": -28,
-      "signal_date": "2026-12-11",
+      "composite_score": -25,
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "KOF": {
-      "sentence": "Coca-Cola FEMSA fell this week mostly because the Mexican peso weakened, which shrinks its sales when converted into dollars — more a currency effect than a problem with selling Coke across Latin America.",
-      "recommendation": "HOLD",
-      "composite_score": -1,
-      "signal_date": "2026-12-11",
-      "gate": "pass"
+      "sentence": "Coca-Cola FEMSA didn't get scored in today's run because of a technical problem on our side — nothing happened to the company itself. It should be back in tomorrow's update.",
+      "recommendation": null,
+      "composite_score": null,
+      "signal_date": "2026-12-12",
+      "gate": "missing"
     },
     "UBER": {
-      "sentence": "Uber dipped slightly, but people keep booking more and more rides and food orders, and its cut of each one is holding up — the thing to watch is whether self-driving-car companies choose to put their cars on Uber's app or go it alone.",
+      "sentence": "Uber barely moved and is near its low, but the real test is whether people keep booking more rides and food orders — and as of the last update that was still growing solidly, with the next report due in early November being the thing to watch.",
       "recommendation": "BUY",
       "composite_score": -30,
-      "signal_date": "2026-12-11",
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "AMKBY": {
-      "sentence": "Maersk had a quietly positive week moving containers around the world; shipping rates haven't moved much, which usually means global trade is ticking along steadily.",
+      "sentence": "Maersk slipped about 4% and is trading a bit below the accounting value of its ships and assets — shipping rates haven't done much, which usually just means global trade is plodding along without surprises.",
       "recommendation": "HOLD",
-      "composite_score": -3,
-      "signal_date": "2026-12-11",
+      "composite_score": -5,
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "MA": {
-      "sentence": "Mastercard is down slightly, but people keep tapping their cards more than ever and nothing has changed about the business — it's just trading a bit cheaply relative to its usual pattern.",
+      "sentence": "Mastercard is quiet — people keep tapping their cards more than ever, and it's trading unusually close to Visa's valuation when it normally commands a bit of a premium.",
       "recommendation": "HOLD",
-      "composite_score": -6,
-      "signal_date": "2026-12-11",
+      "composite_score": -5,
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "ISRG": {
-      "sentence": "Intuitive Surgical pulled back and is now cheaper relative to its own history than it's been in years, even as hospitals keep doing more operations with its da Vinci robots — and every operation sells more supplies.",
+      "sentence": "The surgical-robot maker ticked up, and interestingly the stock is cheaper relative to its own history than it's been in years even though hospitals keep doing more procedures and it hasn't lost ground to rivals — most of its money comes from the supplies used in every operation.",
       "recommendation": "BUY",
-      "composite_score": -40,
-      "signal_date": "2026-12-11",
+      "composite_score": -39,
+      "signal_date": "2026-12-12",
       "gate": "pass"
     },
     "NVDA": {
-      "sentence": "Nvidia fell the most of the bunch after Google's parent and Amazon showed they're now spending more on computing gear than their businesses earn and borrowing the difference — nothing changed at Nvidia itself, but those companies are its biggest customers, so whether they can keep paying is the whole question.",
+      "sentence": "Nvidia rose a touch, but the key worry is that two of its four biggest customers — Google's parent and Amazon — are now spending more on computing gear than their businesses bring in and borrowing the rest, so the real question is whether those customers can keep paying, not anything about Nvidia's chips themselves.",
       "recommendation": "BUY",
-      "composite_score": -31,
-      "signal_date": "2026-12-11",
+      "composite_score": -32,
+      "signal_date": "2026-12-12",
       "gate": "pass"
     }
   }
