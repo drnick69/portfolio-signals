@@ -6,7 +6,7 @@
 //      (one line per DAY containing all holdings — 15 since v8.8.0's NVDA
 //      add; 14 from v8.3.0's MA/ISRG add through the v8.4.0 IBIT → RDDT,
 //      v8.5.0 RDDT → MLM, v8.6.0 PBR.A → UBER and v8.7.0 ENB → CVX swaps;
-//      flattens to per-symbol rows)
+//      still 15 through the v8.9.0 NOW → JPM swap; flattens to per-symbol rows)
 //   2. Deduplicates by (symbol, date) — most recent write wins
 //   3. For each signal, fetches Alpaca daily bars covering entry_date → today
 //   4. Computes forward returns at 1d, 3d, 5d, 10d, 20d, 40d, 60d, 120d
@@ -165,6 +165,42 @@
 //     TD_KEY unset the script behaves exactly as before. The first run after
 //     deploy back-fills AMKBY's and GLNCY's whole history in one pass.
 //
+//     v8.9.0 sync (December 2026) — NO CODE CHANGE REQUIRED; note only.
+//     The NOW → JPM swap needs nothing here. JPMorgan Chase is a plain US
+//     listing (NYSE), so Alpaca bar coverage is complete from its first logged
+//     date; no SYMBOL_MAP entry, no TwelveData fallback. NOW's logged rows keep
+//     attributing normally as closed history — verified, not assumed: Alpaca
+//     serves "NOW" natively, and 131 of NOW's 132 attributed records already
+//     carry forward returns (the 132nd is the newest, 2026-12-15, whose first
+//     horizon had not yet elapsed). Its last rows finish filling in as their
+//     windows elapse: the final row's 60d horizon closes 2027-03-15 and its
+//     120d horizon 2027-06-09.
+//     Volatility: no RDDT / NVDA-style caveat. score-engine V8.8 bands JPM RSI
+//     35/70 with a ±1.5% daily noise floor — the tightest of the recent names
+//     (CVX ±2%, UBER and NVDA ±2.5%) — and a drawdown ladder that starts at
+//     12%.
+//     ⚠ The calendar hazard is scheduled, and close. JPM's Q4 2026 print is
+//     2027-01-14 (company-announced; results at about 6:45 a.m. Eastern, so the
+//     reaction is that same session). If first logged on 2026-12-16 that is
+//     its 20th session: its first 20d windows END on the print, the 5d windows
+//     from the week before straddle it, and every 40d and 60d window from its
+//     first month contains it. The same print resets the 2027 NII and expense
+//     guides.
+//     And an UNSCHEDULED event class, as for CVX and NVDA: a JPM session of −3%
+//     or worse is a HEADLINE MOVE, classed by the LLM (sector_macro, guidance,
+//     credit_event, cyber_legal, sell_side_name, or unclassified) and scored
+//     by class in score-engine V8.8. A sector-wide credit scare is the bank
+//     factor repricing, not news about JPMorgan; a cut to its own guide is.
+//     Computed faithfully here; a panel reader should know which of the two a
+//     return is measuring.
+//     NOT a price event, and so irrelevant to this file: JPM's tangible book
+//     per share steps once a quarter, when a 10-Q or 10-K reaches EDGAR (fetch
+//     v4.22 reads it there), which moves P/TBV and implied ROTCE on a day the
+//     price may not move at all. And the reported trailing P/E, which can
+//     carry a significant item (Q3 2026 did), is never scored for JPM —
+//     score-engine V8.8 prints it as context only. Accounting only — returns
+//     are untouched.
+//
 // Env vars required:
 //   ALPK, ALPS  — Alpaca API key + secret (already in GitHub Secrets)
 //   TD_KEY      — TwelveData key, OPTIONAL: only the OTC fallback uses it
@@ -213,7 +249,8 @@ const NEUTRAL_BAND = 5;
 // OTC/ADR symbols (AMKBY, GLNCY) get no bars from Alpaca at all; they are
 // served by the TwelveData fallback in fetchTwelveDataCloses() below rather
 // than by an override here. NOW (ServiceNow, NYSE) added in V7.6 — no
-// override needed, fetches natively.
+// override needed, fetches natively (closed history since v8.9.0). JPM (NYSE,
+// v8.9.0) needs none either.
 const SYMBOL_MAP = {};
 
 // ─── US MARKET CALENDAR ───────────────────────────────────────────────────────
