@@ -1,5 +1,160 @@
 #!/usr/bin/env node
-// risk-language-diff.mjs v1.7 — 10-Q/10-K/20-F/40-F risk-section temporal diffing.
+// risk-language-diff.mjs v1.9 — 10-Q/10-K/20-F/40-F risk-section temporal diffing.
+//
+// v1.9 (December 2026): JPM-ONLY HANDLING — the separate change v1.8 proposed,
+// approved 2026-12-15. BUILT ON v1.8 (NOW → JPM, never deployed on its own):
+// everything below lives in this file, so v1.9 supersedes v1.8 — deploy this
+// one, not both. v1.8 listed JPM but left it inert, because JPM's filing volume
+// and annual-report layout defeat the plain path (both measured in the v1.8
+// note below). v1.9 switches JPM on with three per-holding fields on its
+// HOLDINGS entry. A holding without the fields takes exactly the v1.8 path —
+// same requests, same records — so no other filer moves.
+//
+//   forms: ["10-K"]      Compare the 10-K against the prior 10-K, and nothing
+//                        else. JPM's 10-Q Item 1A is a cross-reference to the
+//                        10-K (379 chars in Q2 2025), so 10-Q vs 10-Q has
+//                        nothing to diff. ONE COMPARISON A YEAR: it changes
+//                        each February when the new 10-K lands and is static
+//                        otherwise. The record carries forms_in_scope:
+//                        ["10-K"] so that a February filing date beside other
+//                        filers' November 10-Qs is not read as stale.
+//   allPages: true       Read ALL of filings.recent (no 1000-row cap), then
+//                        EDGAR's older submission pages, newest first, until
+//                        two 10-Ks are in hand. filings.recent holds one year
+//                        at JPM's volume, so the prior 10-K is nearly always
+//                        on an older page: CIK0000019617-submissions-NNN.json
+//                        — columnar arrays at the top level, newest first, on
+//                        the order of 2,000 filings each (shape checked
+//                        against page 001). Up to about a dozen page reads,
+//                        fewest just after a new 10-K lands; capped at
+//                        MAX_OLDER_PAGES (40, about three years). The record
+//                        carries older_pages_read. Pages are ordered by their
+//                        own filingTo dates, not by EDGAR's listing order, and
+//                        a name that is not CIK##########-submissions-N.json
+//                        is never fetched.
+//   endAtItem1B: true    extractRiskSection() keeps only a candidate whose
+//                        section ends at Item 1B / "Unresolved Staff
+//                        Comments", then takes the longest as before. In a
+//                        10-K the real Item 1A is what ends there; the MD&A
+//                        cross-references that win on length under the default
+//                        rule end at Item 5 or run to the cap. On the real
+//                        FY2023 and FY2024 10-Ks this returns 131,128 and
+//                        135,276 chars — the section, from its heading to the
+//                        line before Item 1B. If no candidate ends at Item 1B
+//                        the status is extract_failed; it never falls back to
+//                        the default rule.
+//
+// WHAT IS VERIFIED AND WHAT IS NOT. Verified on real filings: the section
+// selection (two real 10-Ks). Verified offline against a stubbed EDGAR built
+// to JPM's measured volume: the page walk, its ordering, the cap, and every
+// failure path (a refused page records "error" for JPM alone; the run carries
+// on). NOT verified against live EDGAR — sec.gov is unreachable from the build
+// sandbox: the shape of filings.files, and of the older pages beyond page
+// 001's top-level keys. If JPM reads "no_prior_same_form" with
+// older_pages_read: 0 on its first Sunday, filings.files was empty or named
+// differently than documented; that is the place to look.
+//
+// RESIDUALS, known and accepted:
+//   • A "risk factors" mention inside Item 1 (Business) would open a candidate
+//     that also ends at Item 1B and is longer, pulling the tail of Item 1 into
+//     the section. Neither real 10-K has one. It would be a superset on both
+//     sides of the diff, not a wrong section.
+//   • The FY2023 → FY2024 restyle caution in the v1.8 note stands: a
+//     sentence-level diff cannot tell a restyle from a rewrite. The pair this
+//     version reads first, FY2024 → FY2025, is not that pair and has NOT been
+//     seen — the FY2025 10-K was not available to the build.
+//   • The default extractor is unchanged and remains unverified for every
+//     other filer (the v1.7 caveat). This build shows it wrong on JPM's layout
+//     only.
+//
+// Weekly EDGAR load: JPM costs 1 index request, up to about a dozen page
+// reads and 2 documents (~13 MB each), all paced like every other request.
+// The Sunday workflow is unchanged; --selftest gains one annual-report
+// fixture for the endAtItem1B path.
+//
+// v1.8 (December 2026): HOLDINGS SWAP — NOW out, JPM in (JPMorgan Chase & Co.,
+// CIK 19617), generate-signals v8.9.0 sync; still 15. BUILT ON v1.7 (the NVDA
+// add): everything below lives in this file, so v1.8 supersedes v1.7 — deploy
+// this one, not both. CIK and fiscal year verified at build time against the
+// EDGAR submissions API and EDGAR filing indexes: JPMORGAN CHASE & CO, CIK
+// 0000019617, NYSE: JPM, SIC 6021 (National Commercial Banks), fiscal year end
+// 1231. The 10-K lands in mid-February (FY2025's was filed 2026-02-13,
+// 0001628280-26-008131); 10-Qs follow in early May, August and November.
+// NOW's fallback CIK (1373715) is REMOVED, as ENB's, PBR's, RDDT's and IBIT's
+// were: this script is stateless and only processes the current HOLDINGS list,
+// so NOW's record leaves risk-language.json on the first run of v1.8.
+// NO CODE PATH CHANGES: two data lines, two version strings, comments.
+//
+// ★ JPM IS LISTED BUT INERT IN v1.8. IT WILL REPORT "no_filings_in_scope", AND
+// THAT IS THE CORRECT RESULT FOR THIS VERSION — not a fault to chase. JPM is
+// not the plain US filer every earlier add was (the MSFT/MA/ISRG/MLM/UBER/
+// CVX/NVDA class). Two build-time findings, both measured, neither fixable
+// inside a filer-entry build (the v1.7 rule: a filer-entry build does not
+// touch the extractor):
+//
+//   (1) SHELF-FILING VOLUME. Structured-note pricing supplements (Form 424B2)
+//       are filed under CIK 19617 by the dozen every business day. At the
+//       2026-10-26 snapshot EDGAR's filings.recent for JPM held one year of
+//       filings in more than 25,000 rows — about 70 per calendar day (the
+//       accessionNumber array alone ran past 600,000 characters, and every
+//       sampled primaryDocument was a 424B2). LOOKBACK_FILINGS = 1000 is
+//       therefore about two weeks of JPM. The latest 10-Q sits thousands of
+//       rows down and its prior thousands more; the prior-year 10-K is not in
+//       filings.recent at all (it holds one year). Expected JPM status:
+//       "no_filings_in_scope" on most Sundays, "no_prior_same_form" on the one
+//       or two Sundays after a 10-Q or 10-K is filed. Never "ok".
+//
+//   (2) LAYOUT. extractRiskSection() was run UNCHANGED on four real JPM
+//       filings — the first real filings this extractor has been run on (the
+//       v1.4 / v1.7 "unverified" caveat): the FY2023 10-K
+//       (0000019617-24-000225), the FY2024 10-K (filed 2025-02-14), the Q2 2023
+//       10-Q (0000019617-23-000432) and the Q2 2025 10-Q (filed 2025-08-05),
+//       from public test-fixture copies of the EDGAR primary documents. All
+//       four return status "ok" with the WRONG SECTION:
+//         • 10-K. The real Item 1A is 131,128 chars (FY2023) and 135,276 chars
+//           (FY2024) and ends cleanly at "Item 1B. Unresolved Staff Comments".
+//           But JPM's 10-K prints its Part I items first and the annual report
+//           proper (MD&A, statements, notes) after them, so a cross-reference
+//           deep in the MD&A — "Refer to Part I, Item 1A: Risk Factors on
+//           pages 10-37…" — opens a candidate that meets no boundary and runs
+//           to the 600,000-char cap. Longest candidate wins: 599,999 chars of
+//           MD&A, market-risk tables and notes, in both years.
+//         • 10-Q. Part II Item 1A is a cross-reference to the 10-K: 379 chars
+//           in Q2 2025 (below MIN_SECTION_CHARS), about 2,700 in Q2 2023, when
+//           it carried a short supplement. The same MD&A cross-reference wins
+//           on length: 463,272 and 519,166 chars of MD&A and statements.
+//       So a longer lookback and nothing else would publish financial-
+//       statement churn as JPM "risk language", marked ok. ⚠ The 1000-row
+//       lookback is what keeps JPM's record honest in v1.8. DO NOT raise
+//       LOOKBACK_FILINGS on JPM's account without the selection change below.
+//       Tripwire: a JPM record with status "ok" and section chars in the
+//       hundreds of thousands is that slab, not Item 1A.
+//       These four files say nothing about the other filers, whose documents
+//       were not tested: JPM's layout is unusual, and the v1.7 TOC caveat for
+//       ordinary 10-Qs stands as written, still unverified.
+//
+// PROPOSED SEPARATE CHANGE (not built here; needs explicit approval): JPM-only
+// handling, switched on by fields on JPM's HOLDINGS entry so that no other
+// filer's code path moves —
+//   (a) compare the 10-K against the prior 10-K only (the 10-Q's Item 1A is a
+//       cross-reference, occasionally with a short supplement);
+//   (b) read past filings.recent into EDGAR's older submission pages
+//       (CIK0000019617-submissions-NNN.json — columnar arrays at the top
+//       level, newest first, on the order of 2,000 filings each judging by
+//       page 001; shape checked at build time) until two 10-Ks are found:
+//       roughly a dozen extra requests a week at JPM's volume;
+//   (c) accept only a candidate that terminates at Item 1B, which isolates the
+//       real section on both real 10-Ks above.
+//   A caution for whoever reads the first real JPM diff: on those true
+//   sections FY2023 → FY2024 reads 8.2% similarity, because the firm restyled
+//   its own name ("JPMorgan Chase" → "JPMorganChase", 536 mentions) through
+//   nearly every sentence; with the name style aligned it reads 54%. A
+//   sentence-level diff cannot tell a restyle from a rewrite — read
+//   added_snippets, not the magnitude (the v1.3/v1.4 rule).
+//
+// Weekly EDGAR load in v1.8: −3 requests (NOW), +1 (JPM's submissions index,
+// several MB; JPM stops there). The Sunday workflow is symbol-agnostic and
+// unchanged, and still needs the RLD_USER_AGENT repository secret.
 //
 // v1.7 (October 2026): HOLDINGS ADD — NVDA (NVIDIA Corporation, CIK 1045810),
 // generate-signals v8.8.0 sync; 14 → 15. An ADD, not a swap (the v1.1 MA/ISRG
@@ -287,9 +442,10 @@
 // nothing. If no prior same-form filing exists in the lookback, the holding
 // reports status "no_prior_same_form" rather than shipping a misleading diff.
 //
-// COVERAGE: US filers (MSFT, NOW, LHX, TMO, LIN, CVX, MLM, UBER, MA, ISRG, NVDA) via
+// COVERAGE: US filers (MSFT, LHX, TMO, LIN, CVX, MLM, UBER, MA, ISRG, NVDA) via
 // 10-K/10-Q Item 1A; foreign private issuers (ASML, KOF) via 20-F Item 3.D /
-// Risk Factors. GLNCY (Glencore — LSE, OTC ADR) and
+// Risk Factors. JPM via 10-K Item 1A ONLY, reached through EDGAR's older
+// submission pages (v1.9 — see the header). GLNCY (Glencore — LSE, OTC ADR) and
 // AMKBY (Maersk — Copenhagen, OTC ADR) are not SEC reporting companies: they
 // are recorded with status "no_sec_filings", permanently, by design — not an
 // error, and NOT a reason to bolt on a manual data file (no holding may
@@ -299,7 +455,8 @@
 // EDGAR ETIQUETTE: data.sec.gov and www.sec.gov require a descriptive
 // User-Agent and fair-access pacing (<10 req/s). We send RLD_USER_AGENT (env,
 // with a sane default) and sleep 500ms between every fetch. Total load is
-// ~3 requests per ticker per weekly run — far inside the limits.
+// ~3 requests per ticker per weekly run (JPM: up to ~15, v1.9) — far inside
+// the limits.
 //
 // CIK RESOLUTION: runtime lookup from https://www.sec.gov/files/company_tickers.json
 // (authoritative, survives ticker changes), with a hardcoded fallback map in
@@ -324,14 +481,19 @@ const LOOKBACK_FILINGS = 1000; // v1.4: was 40 — too shallow for heavy Section
 const MAX_SNIPPETS = 8;        // top added/removed sentences carried in the output
 const SNIPPET_CHARS = 240;
 const MIN_SECTION_CHARS = 500; // below this, extraction is considered failed
+const MAX_OLDER_PAGES = 40;    // v1.9: cap on EDGAR older-submission pages read for an allPages holding (~2,000 filings each)
 
 // EDGAR ticker used for CIK resolution (null = not an SEC reporting company).
+// v1.9 — optional per-holding fields (JPM only today; absent = the plain path):
+//   forms       restrict the comparison to these form types
+//   allPages    read all of filings.recent plus EDGAR's older submission pages
+//   endAtItem1B accept only a risk section that ends at Item 1B
 const HOLDINGS = [
   { symbol: "MSFT",  edgarTicker: "MSFT" },
   { symbol: "ASML",  edgarTicker: "ASML" },
   { symbol: "LIN",   edgarTicker: "LIN" },
   { symbol: "TMO",   edgarTicker: "TMO" },
-  { symbol: "NOW",   edgarTicker: "NOW" },
+  { symbol: "JPM",   edgarTicker: "JPM", forms: ["10-K"], allPages: true, endAtItem1B: true },   // JPMorgan Chase — FYE December. 10-K Item 1A ONLY, via EDGAR's older pages, section must end at Item 1B (v1.9 — see header)
   { symbol: "LHX",   edgarTicker: "LHX" },
   { symbol: "CVX",   edgarTicker: "CVX" },   // Chevron — 10-K/10-Q Item 1A (v1.6)
   { symbol: "UBER",  edgarTicker: "UBER" },  // Uber Technologies — 10-K/10-Q Item 1A (v1.4); needs the v1.4 lookback
@@ -347,7 +509,7 @@ const HOLDINGS = [
 // Fallback CIKs (used only if company_tickers.json is unreachable). Verified
 // against EDGAR at build time; the runtime lookup remains authoritative.
 const FALLBACK_CIK = {
-  MSFT: 789019, ASML: 937966, LIN: 1707925, TMO: 97745, NOW: 1373715,
+  MSFT: 789019, ASML: 937966, LIN: 1707925, TMO: 97745,
   LHX: 202058, KOF: 910631,
   MA: 1141391, ISRG: 1035267,   // v1.1 — verified against EDGAR filing indexes
   MLM: 916076,                  // v1.3 — Martin Marietta Materials, Inc.; verified against EDGAR
@@ -360,6 +522,9 @@ const FALLBACK_CIK = {
   NVDA: 1045810,                // v1.7 — NVIDIA Corp; verified against the EDGAR submissions API
                                 //        (Delaware, SIC 3674 Semiconductors & Related Devices,
                                 //        Nasdaq: NVDA, FYE 0131, EIN 94-3177549)
+  JPM: 19617,                   // v1.8 — JPMorgan Chase & Co; verified against the EDGAR
+                                //        submissions API (SIC 6021 National Commercial Banks,
+                                //        NYSE: JPM, FYE 1231)
 };
 
 const sleep = (ms) => new Promise(r => setTimeout(r, ms));
@@ -402,7 +567,11 @@ export function htmlToText(html) {
 //   3. End the section at the next item-style heading ("Item 1B", "Item 2",
 //      "Item 4" etc.) or at a hard length cap.
 // Returns { text, status }.
-export function extractRiskSection(fullText) {
+// v1.9: opts.endAtItem1B keeps only candidates whose section ends at Item 1B /
+// "Unresolved Staff Comments" (a 10-K's real Item 1A), for annual-report
+// layouts where a later cross-reference otherwise wins on length. Without
+// opts the behaviour is exactly as before.
+export function extractRiskSection(fullText, opts) {
   const headingRe = /(item\s*1a[.\s:–—-]*risk\s*factors|item\s*3\s*[.]?\s*d[.\s:–—-]*risk\s*factors|^\s*d\s*[.]\s*risk\s*factors|risk\s*factors)/gim;
   const boundaryRe = /item\s*(1b|2|3|4|5|6)\b[.\s:–—-]|unresolved\s+staff\s+comments|unregistered\s+sales\s+of\s+equity/gi;
 
@@ -412,12 +581,13 @@ export function extractRiskSection(fullText) {
     const start = m.index + m[0].length;
     boundaryRe.lastIndex = start + 200; // a boundary can't be inside the heading itself
     const b = boundaryRe.exec(fullText);
+    if (opts?.endAtItem1B && !(b && /^(item\s*1b|unresolved)/i.test(b[0]))) continue;   // v1.9
     const end = b ? b.index : Math.min(fullText.length, start + 600000);
     const section = fullText.slice(start, end).trim();
     candidates.push(section);
     if (candidates.length > 40) break; // pathological TOC protection
   }
-  if (candidates.length === 0) return { text: "", status: "no_heading_found" };
+  if (candidates.length === 0) return { text: "", status: opts?.endAtItem1B ? "no_section_ending_at_item_1b" : "no_heading_found" };
   const best = candidates.reduce((a, b) => (b.length > a.length ? b : a), "");
   if (best.length < MIN_SECTION_CHARS) return { text: best, status: "extract_failed" };
   return { text: best, status: "ok" };
@@ -481,12 +651,12 @@ async function resolveCiks() {
   return bySymbol;
 }
 
-function latestTwoSameForm(submissions) {
+function latestTwoSameForm(submissions, forms = FORMS) {
   const r = submissions?.filings?.recent;
   if (!r?.form) return null;
   const rows = [];
   for (let i = 0; i < Math.min(r.form.length, LOOKBACK_FILINGS); i++) {
-    if (!FORMS.has(r.form[i])) continue;
+    if (!forms.has(r.form[i])) continue;
     rows.push({ form: r.form[i], accession: r.accessionNumber[i], primary: r.primaryDocument[i], filed: r.filingDate[i] });
   }
   if (rows.length === 0) return null;
@@ -495,36 +665,89 @@ function latestTwoSameForm(submissions) {
   return { latest, prior: prior || null };
 }
 
+// v1.9 — for a filer whose shelf-filing volume buries its periodic reports (JPM:
+// more than 25,000 filings a year, see header). Reads ALL of filings.recent,
+// then EDGAR's older submission pages newest-first, until two filings of one
+// in-scope form are in hand or MAX_OLDER_PAGES is reached. Each page is one
+// paced request. Returns { latest, prior, pagesRead, pagesListed }.
+async function latestTwoAcrossPages(submissions, forms) {
+  const rows = [];
+  const take = (r) => {
+    if (!Array.isArray(r?.form)) return;
+    for (let i = 0; i < r.form.length; i++) {
+      if (!forms.has(r.form[i])) continue;
+      rows.push({ form: r.form[i], accession: r.accessionNumber[i], primary: r.primaryDocument[i], filed: r.filingDate[i] });
+    }
+  };
+  const pick = () => {
+    const sorted = [...rows].sort((a, b) => (a.filed < b.filed ? 1 : a.filed > b.filed ? -1 : 0));   // newest first
+    const latest = sorted[0] || null;
+    const prior = latest ? (sorted.find((x, i) => i > 0 && x.form === latest.form) || null) : null;
+    return { latest, prior };
+  };
+  take(submissions?.filings?.recent);
+  // Only EDGAR's own page names are ever requested; order by each page's date
+  // range rather than trusting the listing order.
+  const pages = (submissions?.filings?.files || [])
+    .filter(f => /^CIK\d{10}-submissions-\d+\.json$/.test(f?.name || ""))
+    .sort((a, b) => String(b.filingTo || "").localeCompare(String(a.filingTo || "")));
+  let pagesRead = 0;
+  while (!pick().prior && pagesRead < Math.min(pages.length, MAX_OLDER_PAGES)) {
+    const page = await edgarFetch(`https://data.sec.gov/submissions/${pages[pagesRead].name}`, true);
+    take(page?.filings?.recent ?? page);   // older pages carry the arrays at the top level
+    pagesRead++;
+  }
+  return { ...pick(), pagesRead, pagesListed: pages.length };
+}
+
 const docUrl = (cik, accession, primary) =>
   `https://www.sec.gov/Archives/edgar/data/${cik}/${accession.replace(/-/g, "")}/${primary}`;
 
-async function processHolding(symbol, cik) {
+async function processHolding(symbol, cik, h = {}) {
   if (cik == null) return { status: "no_sec_filings", note: "Not an SEC reporting company (foreign listing, OTC ADR). Permanent, by design." };
   const padded = String(cik).padStart(10, "0");
   const submissions = await edgarFetch(`https://data.sec.gov/submissions/CIK${padded}.json`, true);
-  const pair = latestTwoSameForm(submissions);
-  if (!pair) return { status: "no_filings_in_scope", note: `No ${[...FORMS].join("/")} in the last ${LOOKBACK_FILINGS} filings.` };
-  if (!pair.prior) return { status: "no_prior_same_form", latest_form: pair.latest.form, latest_filed: pair.latest.filed, note: "Only one filing of this form in the lookback — a cross-form diff would be structurally misleading, so none is produced." };
+  // v1.9 — per-holding fields. With none set: forms is the global set, the
+  // lookup is the 1000-row scan of filings.recent, and tag/deep add nothing to
+  // the record, so the lines below behave exactly as they did in v1.8.
+  const forms = h.forms ? new Set(h.forms) : FORMS;
+  const tag = h.forms ? { forms_in_scope: h.forms } : {};
+  let pair, deep = {}, scope = `the last ${LOOKBACK_FILINGS} filings`, lookback = "the lookback";
+  if (h.allPages) {
+    const found = await latestTwoAcrossPages(submissions, forms);
+    pair = found.latest ? found : null;
+    deep = { older_pages_read: found.pagesRead };
+    scope = lookback = `filings.recent or the ${found.pagesRead} of ${found.pagesListed} older EDGAR page(s) read`;
+  } else {
+    pair = latestTwoSameForm(submissions, forms);
+  }
+  if (!pair) return { status: "no_filings_in_scope", ...tag, ...deep, note: `No ${[...forms].join("/")} in ${scope}.` };
+  if (!pair.prior) return { status: "no_prior_same_form", ...tag, latest_form: pair.latest.form, latest_filed: pair.latest.filed, ...deep, note: `Only one filing of this form in ${lookback} — a cross-form diff would be structurally misleading, so none is produced.` };
 
   const [latestHtml, priorHtml] = [
     await edgarFetch(docUrl(cik, pair.latest.accession, pair.latest.primary), false),
     await edgarFetch(docUrl(cik, pair.prior.accession, pair.prior.primary), false),
   ];
-  const latestExtract = extractRiskSection(htmlToText(latestHtml));
-  const priorExtract = extractRiskSection(htmlToText(priorHtml));
+  const xopts = h.endAtItem1B ? { endAtItem1B: true } : undefined;   // v1.9
+  const latestExtract = extractRiskSection(htmlToText(latestHtml), xopts);
+  const priorExtract = extractRiskSection(htmlToText(priorHtml), xopts);
   if (latestExtract.status !== "ok" || priorExtract.status !== "ok") {
     return {
       status: "extract_failed",
+      ...tag,
       latest_form: pair.latest.form, latest_filed: pair.latest.filed,
       prior_filed: pair.prior.filed,
+      ...deep,
       note: `Risk-section extraction failed (latest: ${latestExtract.status} ${latestExtract.text.length} chars, prior: ${priorExtract.status} ${priorExtract.text.length} chars).`,
     };
   }
   return {
     status: "ok",
+    ...tag,
     form: pair.latest.form,
     latest_filed: pair.latest.filed,
     prior_filed: pair.prior.filed,
+    ...deep,
     latest_section_chars: latestExtract.text.length,
     prior_section_chars: priorExtract.text.length,
     diff: diffRiskSections(priorExtract.text, latestExtract.text),
@@ -560,6 +783,30 @@ function selftest() {
   console.log(`diff: added=${d.added_count} removed=${d.removed_count} similarity=${d.similarity_pct}%`);
   if (d.added_count !== 1 || d.removed_count !== 0) { console.error("✗ selftest: expected exactly 1 added / 0 removed"); process.exit(1); }
   if (!/artificial intelligence/i.test(d.added_snippets[0] || "")) { console.error("✗ selftest: wrong added snippet"); process.exit(1); }
+  // v1.9 — annual-report layout (JPM): Part I items first, then a long report
+  // body whose cross-reference to Item 1A meets no boundary. endAtItem1B must
+  // return the real section, and must fail rather than guess without Item 1B.
+  const annual = (withItem1B) => htmlToText(`<html><body>
+    <p>Item 1A. Risk Factors. 10-37</p><p>Item 1B. Unresolved Staff Comments. 38</p><p>Item 1C. Cybersecurity. 38-39</p><p>Item 2. Properties. 39</p>
+    <p>Item 3. Legal Proceedings. 40</p><p>Item 4. Mine Safety Disclosures. 40</p><p>Item 5. Market for Registrant's Common Equity, Related Stockholder Matters and Issuer Purchases of Equity Securities. 41</p><p>Item 6. Reserved. 41</p><p>Item 7. Management's Discussion and Analysis. 41</p>
+    <h2>Item 1. Business.</h2><p>${"The Firm serves consumers, businesses and institutions in many countries. ".repeat(12)}</p>
+    <h2>Item 1A. Risk Factors.</h2>
+    <p>The Firm's businesses are highly regulated, and the laws and rules that apply to it could change in ways that reduce its profitability.</p>
+    <p>Economic and market events, including sustained changes in interest rates, could weaken the credit quality of the Firm's borrowers.</p>
+    <p>A successful cyber attack against the Firm or one of its vendors could disrupt operations and damage its reputation with clients.</p>
+    <p>The Firm's models and estimates may prove wrong under stress, which could lead to losses that its reserves do not cover.</p>
+    <p>Competition for clients and for qualified employees is intense, and a failure to keep either could hurt the Firm's results over time.</p>
+    ${withItem1B ? "<h2>Item 1B. Unresolved Staff Comments.</h2><p>None.</p>" : ""}
+    <h2>Management's discussion and analysis</h2>
+    <p>Refer to Part I, Item 1A: Risk Factors on pages 10-37 for the consequences to holders of the Firm's debt in a resolution scenario.</p>
+    <p>${"The Firm manages capital to cover the risks in its businesses under a range of economic conditions. ".repeat(60)}</p>
+    </body></html>`);
+  const strict = extractRiskSection(annual(true), { endAtItem1B: true });
+  console.log(`annual-report fixture (endAtItem1B): ${strict.status} (${strict.text.length} chars)`);
+  if (strict.status !== "ok" || !/highly regulated/.test(strict.text) || !/cyber attack/.test(strict.text)) { console.error("✗ selftest: endAtItem1B did not return the real Item 1A"); process.exit(1); }
+  if (/manages capital|serves consumers|Unresolved Staff/.test(strict.text)) { console.error("✗ selftest: endAtItem1B section leaked outside Item 1A"); process.exit(1); }
+  const none = extractRiskSection(annual(false), { endAtItem1B: true });
+  if (none.status === "ok") { console.error("✗ selftest: endAtItem1B must fail, not guess, when nothing ends at Item 1B"); process.exit(1); }
   console.log("✓ selftest passed");
 }
 
@@ -568,7 +815,7 @@ function selftest() {
 async function main() {
   if (process.argv.includes("--selftest")) { selftest(); return; }
 
-  console.log("risk-language-diff v1.7 — SEC risk-factor temporal diff (data producer only; nothing consumes this yet)");
+  console.log("risk-language-diff v1.9 — SEC risk-factor temporal diff (data producer only; nothing consumes this yet)");
   if (!UA_HAS_CONTACT) {
     console.warn("⚠ User-Agent has no contact email. SEC asks automated tools to declare \"Name email@domain\" and refuses");
     console.warn("⚠ undeclared ones with HTTP 403. Set the RLD_USER_AGENT repository secret (see risk-language.yml).");
@@ -582,7 +829,7 @@ async function main() {
   for (const h of HOLDINGS) {
     process.stdout.write(`  ${h.symbol.padEnd(6)} `);
     try {
-      const rec = await processHolding(h.symbol, ciks[h.symbol]);
+      const rec = await processHolding(h.symbol, ciks[h.symbol], h);
       holdings[h.symbol] = rec;
       if (rec.status === "ok") {
         const d = rec.diff;
