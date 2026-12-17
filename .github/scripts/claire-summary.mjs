@@ -311,6 +311,63 @@
 //   what "GPU" stands for), "chatgpt", "china". The likely failures — the
 //   record-sales sentence, the customer-news sentence and the cheap sentence —
 //   are QUALITY problems in ordinary words; the prompt carries them.
+// v2.8 (December 2026): HOLDINGS SWAP — NOW out, JPM in (generate-signals
+//   v8.9.0 sync; still 15). BUILT ON v2.7 (NVDA add): everything above lives in
+//   this file, so v2.8 supersedes v2.7 — deploy this one, not both. On a
+//   complete run that does not yet carry JPM (this file landing ahead of the
+//   pipeline swap), the v2.5 path gives JPMorgan its "isn't in today's update
+//   yet" sentence.
+//   PORTFOLIO (same slot), TICKER_IDENTITY, the prompt glossary, the
+//   disambiguation block and the voice example swap over. NOW's entries are
+//   removed from all five; it never had a hard-gate entry, so nothing is
+//   removed there. Historical mentions of NOW in the notes above stay.
+//   JPM is the name Claire knows best by sight — the Chase card in her wallet —
+//   and the one whose NAME is most often in the news for reasons that have
+//   nothing to do with the bank. The prompt carries two things:
+//   (1) What a JPMorgan sentence should be about: whether it earns more on
+//       lending than it pays savers, whether customers keep up with card and
+//       loan payments, and whether spare money goes back to shareholders.
+//   (2) Four ways a fluent sentence goes wrong on a bank, each mirroring a
+//       guardrail in generate-signals v8.9.0: a profit number swung by a
+//       one-off item (A); "costs are rising" as bad news while the bank earns
+//       well above its own target (D); money SET ASIDE for bad loans read as
+//       loans going bad (E); and "expensive next to other banks" in a scare,
+//       when falling less than the others is the flight to safety (the
+//       premium lens). Plus plain words for the four bank terms the analyst
+//       text leans on — return on tangible equity, price to tangible book,
+//       the CET1 capital cushion and net interest income.
+//   ★ HARD identity gate — THE SELL-SIDE NAME TRAP. "JPMorgan" is also the
+//   name on the most-quoted research desk in the world: "JPMorgan raises its
+//   target on X", "JPMorgan strategists say…", the J.P. Morgan Healthcare
+//   Conference. None of it is news about the bank. generate-signals v8.9.0
+//   deliberately has NO hard ban for this (an analytical write-up may name
+//   such a headline while setting it aside, and a ban there would burn
+//   corrective turns on right answers) and points here for the hard gate.
+//   The register is what makes it safe HERE: a one-line Claire sentence about
+//   the bank has no room to disambiguate and no reason to mention its analysts
+//   at all, so each banned form means the model is relaying the bank's opinion
+//   about something else. Banned on the JPM row only:
+//     • JPMorgan('s) analysts / strategists / economists, and the reverse
+//       ("analysts at JPMorgan")
+//     • JPMorgan upgraded / downgraded <something other than its own…>, and
+//       "initiated coverage"
+//     • JPMorgan raised / cut / lifted / lowered its PRICE TARGET, or its
+//       target ON something
+//     • "healthcare conference"
+//   NOT banned, deliberately: "analysts" on its own (other firms' analysts
+//   covering JPMorgan are about the bank); "JPMorgan raised its spending plans"
+//   / "upgraded its forecast" / "cut its outlook" (the bank guiding its own
+//   numbers — the patterns exclude "its / their / the" after upgraded and
+//   require "price target" or "target on" after raised); "JPMorgan said /
+//   expects / warned" (ambiguous between the bank and its research desk — the
+//   prompt carries it); "morgan stanley", "goldman", "bank of america", "wells
+//   fargo", "citi" (the banks it is compared with — the Visa/Exxon precedent);
+//   "chase", "visa", "apple card". The other likely failures — the one-off
+//   profit sentence, the rising-costs sentence, the set-aside sentence and the
+//   expensive-next-to-peers sentence — are QUALITY problems in ordinary words;
+//   the prompt carries them, as for UBER, CVX and NVDA.
+//   Jargon list (soft, every row): ROTCE, P/TBV, "tangible book", CET1, NII and
+//   "net interest income" join P/E, RSI and the rest.
 // ────────────────────────────────────────────────────────────────────────────────
 
 import fs from "fs/promises";
@@ -325,7 +382,7 @@ const ANTHROPIC_KEY = process.env.ANTHROPIC_API_KEY;
 const MODEL_ID = "claude-opus-4-8";
 const ENSEMBLE_N = Math.max(1, parseInt(process.env.CLAIRE_ENSEMBLE_N || "3", 10));
 
-const PORTFOLIO = ["LHX", "ASML", "LIN", "MSFT", "TMO", "CVX", "NOW", "GLNCY", "MLM", "KOF", "UBER", "AMKBY", "MA", "ISRG", "NVDA"];   // v2.7: NVDA appended (ADD — 15th)
+const PORTFOLIO = ["LHX", "ASML", "LIN", "MSFT", "TMO", "CVX", "JPM", "GLNCY", "MLM", "KOF", "UBER", "AMKBY", "MA", "ISRG", "NVDA"];   // v2.7: NVDA appended (ADD — 15th) · v2.8: JPM takes NOW's slot (SWAP)
 
 // ─── TICKER IDENTITY MAP ──────────────────────────────────────────────────────
 // Explicit disambiguation — some ADR tickers (AMKBY especially) are easy for
@@ -337,7 +394,7 @@ const TICKER_IDENTITY = {
   "MSFT":  { name: "Microsoft",            business: "the software giant behind Windows, Office, and Xbox — but its biggest growth engine now is the Azure cloud service, which rents out the computing power that AI companies need, plus a major partnership with OpenAI (the maker of ChatGPT)" },
   "TMO":   { name: "Thermo Fisher Scientific", business: "the world's largest supplier of laboratory equipment and bioprocessing tools — sells to biotech companies, pharma, hospitals, and research labs. Often called the 'picks-and-shovels' supplier for the entire life sciences industry" },
   "CVX":   { name: "Chevron",              business: "one of the two big American oil companies (ExxonMobil is the other) — it pumps oil and natural gas around the world (West Texas, Kazakhstan, Australia, the Gulf of Mexico, and offshore Guyana through its 2025 purchase of Hess), refines it into gasoline and diesel, and pays a large share of its cash back to shareholders through dividends and buybacks. Its profits rise and fall with the oil price. Right now oil is far above normal because fighting involving Iran has disrupted shipments out of the Persian Gulf, so its profits are unusually high — the company plans its business around a much lower, ordinary oil price. A big piece of its cash comes from a giant oil field in Kazakhstan whose oil reaches the world through a single pipeline to the Black Sea. Note: CVX here is Chevron, the oil company. It is NOT the \"Chevron deference\" legal doctrine about government agencies, and ExxonMobil is a separate company" },
-  "NOW":   { name: "ServiceNow",           business: "enterprise software company that helps large organizations automate their internal workflows — IT operations, HR requests, customer service ticketing — and is now a leading provider of 'agentic AI' tools that let companies deploy AI assistants for routine business tasks. Used heavily by Fortune 500 companies and the US federal government" },
+  "JPM":   { name: "JPMorgan Chase",       business: "the largest bank in the United States — the Chase branches, checking accounts and credit cards most people know, plus a Wall Street arm that advises big companies and trades for large investors. Like any bank it makes most of its money on the gap between what it pays savers and what it charges borrowers, so what matters is that gap, whether borrowers keep paying, and how much spare money it hands back to shareholders. Note: the name JPMorgan is also constantly in the news as a commentator — its research analysts publish opinions about OTHER companies and about the economy — and none of that is news about the bank itself. It is also not Morgan Stanley, a different company" },
   "GLNCY": { name: "Glencore plc",         business: "diversified miner AND the world's largest commodity trading house — mines copper, cobalt, nickel, and profits from commodity market volatility" },
   "MLM":   { name: "Martin Marietta Materials", business: "American company that digs crushed stone, sand, and gravel out of quarries and sells it to road builders and construction crews. The quirk that makes the business work: rock is heavy and cheap, so trucking it any real distance costs more than the rock is worth — which means each quarry effectively owns its own patch of the map that nobody else can economically serve. Prices therefore tend to drift upward year after year regardless of the economy. Roughly a third of what they sell goes into roads and bridges paid for with government money, so federal highway funding matters a lot to how much they ship. They are also in the middle of buying a large lime business. Note: MLM here is Martin Marietta MATERIALS, the quarry company. It is NOT multi-level marketing, and it is NOT Lockheed Martin — those two companies split apart in the 1990s and this one has no defense work at all" },
   "KOF":   { name: "Coca-Cola FEMSA",      business: "largest Coca-Cola bottler in Latin America, based in Mexico" },
@@ -360,7 +417,7 @@ TICKER GLOSSARY — use these exact company identities, do not substitute or inf
 - MSFT    = Microsoft (Windows/Office/Xbox plus Azure cloud powering AI plus OpenAI partnership)
 - TMO     = Thermo Fisher Scientific (world's largest life sciences lab equipment and bioprocessing supplier)
 - CVX     = Chevron Corporation (American oil and gas major — pumps, refines and pays out a large share of its cash; profits swing with the oil price; NOT the "Chevron deference" legal doctrine)
-- NOW     = ServiceNow (enterprise software that automates IT/HR/customer service workflows, increasingly via AI agents; heavy Fortune 500 and US federal government customer base)
+- JPM     = JPMorgan Chase (the largest US bank — Chase branches, checking accounts and credit cards plus a Wall Street investment bank; earns the gap between what it pays savers and charges borrowers; NOT its research analysts' opinions about other companies, and NOT Morgan Stanley)
 - GLNCY   = Glencore plc (diversified miner + world's largest commodity trading house)
 - MLM     = Martin Marietta Materials (owns quarries; sells crushed stone, sand and gravel to road builders and construction crews — NOT multi-level marketing, NOT Lockheed Martin)
 - KOF     = Coca-Cola FEMSA (Mexican Coca-Cola bottler for Latin America)
@@ -378,17 +435,18 @@ CRITICAL DISAMBIGUATION:
 - CVX is Chevron Corporation, the American oil and gas company (its gas stations are Chevron and Texaco). Two identity notes. FIRST: "Chevron" is also the name of a famous Supreme Court legal doctrine ("Chevron deference") about how much courts defer to government agencies — it has nothing whatsoever to do with this company. If you are about to write about courts, agencies, "Chevron deference", "Loper Bright" or administrative law, STOP — you are writing about the wrong subject entirely. SECOND: in the data, "CPC" means the Caspian Pipeline Consortium — the single pipeline that carries oil from Chevron's giant Tengiz field in Kazakhstan to a port on the Black Sea. It is NOT Chevron Phillips Chemical, Chevron's chemicals joint venture, which shares the initials. Do not write the acronym; say "its Kazakhstan export pipeline". Mentioning ExxonMobil is fine and often useful — it is Chevron's closest rival and the two are constantly compared — but the sentence must be ABOUT Chevron. This slot used to hold Enbridge, a pipeline company; Chevron is not a toll-road business.
   What a CVX sentence SHOULD be about: whether Chevron is producing as much oil and gas as it promised, whether the extra cash from today's high oil prices is reaching shareholders (bigger buybacks) or just paying down debt, and whether its Kazakhstan export pipeline keeps flowing. Four traps to avoid. (a) HIGH OIL PRICES ARE NOT THE BUSINESS GETTING BETTER. Oil is far above normal because fighting involving Iran has disrupted shipments out of the Persian Gulf, so Chevron's profits are swollen by the oil price, not by anything the company did. The stock falling when peace talks make progress is that extra oil price draining out — not a sign Chevron is in trouble — and a jump on bad war news is not Chevron improving. (b) DO NOT CALL IT CHEAP. Profits inflated by war-time oil prices make the stock screen as a bargain; at the ordinary oil price Chevron plans around, it is not. And after the October 30 report the stock will LOOK cheaper still, with nothing about the business having changed — do not call it "suddenly cheaper" either. (c) COMPARISONS WITH LAST YEAR MOSTLY SHOW THE HESS PURCHASE. Chevron bought Hess in July 2025, so year-over-year jumps in how much it produces or how many shares it has are the purchase, not growth and not dilution. (d) A SHORT PAUSE ON THE KAZAKHSTAN PIPELINE IS NOT A CRISIS. Shipments there have been interrupted several times this year; only a long shutdown would put a big piece of Chevron's cash at risk.
 - LIN is Linde, the industrial gas company. It is NOT LinkedIn and NOT a Chinese company.
-- NOW is the ticker for ServiceNow, the enterprise workflow-automation software company. It is NEVER a generic adverb and NEVER any retail or consumer brand. ServiceNow's product helps big companies and government agencies automate the boring, repetitive parts of running an organization — IT tickets, HR forms, employee onboarding — and they're now leaders in deploying AI agents to do this work autonomously.
 - MA is the ticker for Mastercard, the payments network. It is NEVER Massachusetts, never "moving average," and never any other company. Mentioning Visa in a Mastercard sentence is fine — they're the two halves of the same duopoly and are often compared — but the sentence must be ABOUT Mastercard.
 - MLM is Martin Marietta Materials, which owns quarries and sells crushed stone, sand and gravel. This is the easiest ticker in the portfolio to get wrong, and it can go wrong in two completely different directions. FIRST: "MLM" is also the everyday abbreviation for multi-level marketing — the pyramid-style selling schemes people get recruited into. That has nothing whatsoever to do with this company. If you are about to write "multi-level marketing", "network marketing", "downline", or "pyramid", STOP — you are writing about the wrong subject entirely. SECOND: Martin Marietta is NOT Lockheed Martin. The original Martin Marietta merged with Lockheed back in 1995, but the materials business was split off separately and has no defense, aerospace or military work of any kind. This portfolio already holds L3Harris (LHX) for defense — do not let the two bleed into one another. Mentioning Vulcan Materials is fine and often useful; it is the one genuine competitor and the two are constantly compared.
   What an MLM sentence SHOULD be about: the price they get per ton of rock, how much rock they are actually shipping, whether government road funding keeps flowing, and how the lime acquisition is going. Two specific traps to avoid. (a) WEATHER IS NOT DEMAND. Heavy rain stops construction crews working, so a wet quarter means less rock shipped — that is the sky, not the business weakening, and saying "demand is falling" when it rained would read perfectly fluently and be false. (b) DO NOT CALL IT CHEAP. Their reported earnings currently look artificially large because of a one-off gain from swapping some assets, which makes the stock screen as though it is on a bargain price. It is not. Never describe this one as cheap or a bargain on that basis.
 - ISRG is Intuitive Surgical, the da Vinci surgical robot company. It is NEVER Intuit — Intuit is the TurboTax/QuickBooks software company (ticker INTU), which is not in this portfolio. If you are about to write "TurboTax," "QuickBooks," or "tax software" in an ISRG sentence, STOP — you have the wrong company. Intuitive Surgical makes robots that help surgeons operate. Mentioning Medtronic or Johnson & Johnson as competitors is fine — they're real rivals building competing surgical robots.
 - NVDA is Nvidia, the company that makes the chips and the equipment around them that artificial-intelligence systems run on. Two identity notes. FIRST: "NVDA" is also the name of a free screen-reader program used by blind computer users — it has nothing whatsoever to do with this company. If you are about to write about screen readers or accessibility software, STOP — you are writing about the wrong subject entirely. SECOND, and far more likely to go wrong: Nvidia's customers are not Nvidia. Microsoft, Google, Amazon and Meta buy roughly half of what it sells, and AI start-ups such as OpenAI buy much of the rest; Broadcom and AMD are rivals. A sentence that describes what Google or Amazon announced as if it were Nvidia's own result would be fluent and false. Mentioning those customers is fine and often necessary — their spending IS Nvidia's sales — but the sentence must be ABOUT Nvidia. In the data, "capex coverage" means whether the four big customers' businesses bring in enough cash to pay for all the computing gear they are buying, or whether they are borrowing to do it; "cycle regime" means whether that spending boom is still accelerating. Explain the idea in plain words; never write either phrase.
   What an NVDA sentence SHOULD be about: whether its big customers can keep paying for the chips out of their own cash rather than by borrowing, whether Nvidia's profit margin on each chip is holding (memory-chip shortages have started to pinch it), and whether those customers are still raising their spending plans. Four traps to avoid. (a) RECORD SALES ARE NOT THE STORY. Nvidia has beaten its own forecast fourteen quarters in a row; "sales doubled again" tells her nothing. What matters is by how much less it beat each time, and whether the margin held. (b) DO NOT CALL IT CHEAP. The stock screens as a bargain only if you assume the spending boom lasts, and part of its reported profit is paper gains on stakes it holds in its own customers — the business alone earns less than the headline number. (c) A DROP ON A CUSTOMER'S EARNINGS DAY IS ABOUT THE CUSTOMER'S WALLET, NOT NVIDIA'S PRODUCT — and that is worth saying plainly. In late October 2026 Nvidia fell when Google's parent and Amazon showed they are spending more on computing gear than they earn and borrowing the rest; nothing changed at Nvidia, but those are the people who pay its bills. A jump on a customer's bigger spending plan is the same thing in reverse. (d) CHINA IS A BONUS, NOT A LOSS. Nvidia plans on selling nothing there because of US export rules; news of a sale is extra, news of a crackdown or an investigation is not a hole in the business.
+- JPM is JPMorgan Chase, the largest bank in the United States — Chase is its everyday brand. Two identity notes. FIRST, and by far the most likely to go wrong: "JPMorgan" is also one of the most-quoted voices in financial news. Its research analysts publish opinions about OTHER companies and about the economy — "JPMorgan raises its target on Nvidia", "JPMorgan strategists expect a slowdown", "JPMorgan sees oil heading higher" — and it hosts a large healthcare-industry conference every January. None of that is news about the bank. If you are about to write "JPMorgan analysts", "JPMorgan strategists", "analysts at JPMorgan", "JPMorgan upgraded", "price target" with JPMorgan as the one setting it, or "healthcare conference", STOP — you are relaying the bank's opinion about something else, not describing the bank. SECOND: it is not Morgan Stanley, which is a different company. Naming Bank of America, Wells Fargo, Citigroup, Goldman Sachs or Morgan Stanley as the banks it is compared with is fine, but the sentence must be ABOUT JPMorgan.
+  What a JPM sentence SHOULD be about: whether the bank keeps earning more on its lending than it pays out to savers, whether customers are keeping up with their credit-card and loan payments, and whether it is handing spare money back to shareholders by buying its own shares. Four traps to avoid. (a) A BIG PROFIT SWING IS OFTEN A ONE-OFF. A quarter's profit can jump or drop on a single unusual item — in mid-2026 it booked a gain of several billion dollars on Visa shares it owned — so "profits surged" or "profits fell" can be true and still mislead; talk about the steady business underneath. (b) SPENDING MORE IS NOT BAD NEWS HERE. JPMorgan raises its spending plans almost every year — technology, new branches, hiring — while earning more on its shareholders' money than it says it needs to; "costs are rising" only matters if what it earns is actually slipping. (c) MONEY SET ASIDE IS NOT MONEY LOST. Banks put money aside for loans that might go bad, and a bigger set-aside can simply mean more lending or extra caution. Only say borrowers are falling behind if the data says actual losses are rising. (d) DO NOT CALL IT EXPENSIVE BECAUSE OTHER BANKS FELL FURTHER. In a banking scare JPMorgan usually drops less than the others because people treat it as the safest big bank, which can make it look pricey beside them — that is a vote of confidence, not a warning; and when all the banks fall together, say it is the banks, not JPMorgan. PLAIN WORDS for the bank terms the analyst text uses — never repeat the term itself: "ROTCE" or "return on tangible equity" = what it earns on its shareholders' money; "tangible book" or "P/TBV" = the price compared with what the bank is worth on paper; "CET1" = its safety cushion against losses; "NII" or "net interest income" = what it earns on lending after paying savers; "charge-offs" = loans it has given up on collecting.
 
 RULES:
 - One sentence per holding. Natural, conversational, not breezy.
-- No jargon: avoid "P/E", "RSI", "yield spread", "forward multiple", "oversold", "basis points", "beta", "composite score", "EBITDA", etc.
+- No jargon: avoid "P/E", "RSI", "yield spread", "forward multiple", "oversold", "basis points", "beta", "composite score", "EBITDA", "ROTCE", "tangible book", "CET1", "net interest income", etc.
 - Describe what's happening, don't tell her what to do. "Looks cheap here" not "buy more." "Holding steady" not "hold."
 - No numbers unless a specific number aids understanding. "Down about 8%" is fine; "trading at 32.4x forward earnings" is not.
 - Vary the sentence structure across the ${PORTFOLIO.length} holdings — don't start every line with "X is..."
@@ -403,10 +461,10 @@ EXAMPLES of the voice:
 - "Martin Marietta slipped after its last update, but the shortfall was mostly rain in Texas stopping crews from working — the price it gets for a ton of crushed stone is still creeping up, which is the part that actually matters."
 - "Uber dipped after a robotaxi company said it would run its own app in a couple of cities — but people keep booking more rides and food orders through Uber than ever, so for now it's a worry about the future, not a problem with the business."
 - "Maersk is having a steady week — global shipping rates haven't moved much, and that tends to mean the world economy is humming along."
-- "ServiceNow is holding up well — corporate IT departments keep signing on for their AI tools, and those tend to be long-term contracts that take years to wind down."
 - "Mastercard slipped again on worries that new payment technology could someday cut out the card networks — but people keep tapping their cards more than ever, so for now it's a fear story, not a business story."
 - "The surgical robot company had a good week — hospitals keep doing more procedures with their machines, and every operation means more supplies sold."
 - "Nvidia fell along with the rest of the AI names after Google and Amazon showed they're now borrowing to pay for all the computing gear they buy — nothing changed at Nvidia itself, but those companies are its biggest customers, so whether they can keep spending is the whole question."
+- "JPMorgan slipped with the rest of the big banks this week, though less than most of them — nothing changed at the bank itself, which is still earning more on its lending than it pays its savers."
 
 OUTPUT: a JSON object mapping each ticker symbol to its one-sentence summary. Example:
 {
@@ -561,6 +619,35 @@ const HARD_BANNED_BY_TICKER = {
   // cheap sentence — are QUALITY problems in ordinary words; the prompt
   // carries them, as for RDDT at v2.2, UBER at v2.4 and CVX at v2.6.
   "NVDA":  [/\bscreen[- ]reader\b/i, /\bnonvisual desktop\b/i, /\bnv access\b/i, /\baccessibility software\b/i, /\bvisually impaired\b/i],
+  // v2.8: JPM — THE SELL-SIDE NAME TRAP. "JPMorgan" is also the name on the
+  // most-quoted research desk in the world, so a sentence can be fluent, true
+  // and about something else entirely ("JPMorgan analysts raised their target
+  // on Nvidia"). generate-signals v8.9.0 has NO hard ban for this — analytical
+  // prose may name such a headline while setting it aside — and points here.
+  // The register makes it safe in THIS file: a one-line Claire sentence about
+  // the bank has no room to disambiguate and no reason to mention its analysts
+  // at all. Each form below has ZERO legitimate use in a correct sentence about
+  // JPMorgan Chase the bank (the v2.3 MLM test). JPM row only.
+  //   1. JPMorgan('s) analysts / strategists / economists
+  //   2. analysts / strategists / economists at JPMorgan
+  //   3. JPMorgan upgraded / downgraded X — NOT "upgraded its forecast" (the
+  //      lookahead excludes its / their / the / a) — and "initiated coverage"
+  //   4. JPMorgan raised / cut / lifted / lowered … its PRICE TARGET, or its
+  //      target ON something — NOT "raised its spending plans" or "raised its
+  //      target for lending income" (the bank guiding its own numbers)
+  //   5. "healthcare conference" (the J.P. Morgan Healthcare Conference)
+  // NOT banned, deliberately: /analysts?/ alone (other firms' analysts on JPM
+  // are about the bank); /jpmorgan (said|expects|warned)/ (ambiguous between
+  // the bank and its research desk — the prompt carries it); /morgan stanley/,
+  // /goldman/, /bank of america/, /wells fargo/, /citi/ (the banks it is
+  // compared with — the Visa/Vulcan/Exxon precedent); /chase/, /visa/.
+  "JPM":   [
+    /\bj\.?\s?p\.?\s?morgan(?:\s+chase)?(?:['’]s)?\s+(?:(?:equity|research|chief|senior|top)\s+)?(?:analysts?|strategists?|economists?)\b/i,
+    /\b(?:analysts?|strategists?|economists?)\s+at\s+j\.?\s?p\.?\s?morgan\b/i,
+    /\bj\.?\s?p\.?\s?morgan(?:\s+chase)?\s+(?:(?:upgrad|downgrad)(?:ed|es)\s+(?!its\b|their\b|the\b|an?\b)|initiat(?:ed|es)\s+coverage\b)/i,
+    /\bj\.?\s?p\.?\s?morgan(?:\s+chase)?\s+(?:rais|cut|lift|lower|trimm?|boost|hik)(?:ed|es|s)?\s+(?:its|their)\s+(?:price\s+target|target\s+on)\b/i,
+    /\bhealthcare conference\b/i,
+  ],
 };
 
 // Jargon blacklist (from prompt RULES). Soft.
@@ -568,6 +655,8 @@ const JARGON_RES = [
   /\bP\/E\b/i, /\bRSI\b/, /\byield spread\b/i, /\bforward multiple\b/i,
   /\boversold\b/i, /\boverbought\b/i, /\bbasis points?\b/i, /\bbeta\b/i,
   /\bcomposite score\b/i, /\bEBITDA\b/i,
+  // v2.8: the four bank terms JPM's analyst text leans on (prompt carries the plain words).
+  /\bROTCE\b/i, /\bP\/TBV\b/i, /\btangible book\b/i, /\bCET1\b/i, /\bNII\b/, /\bnet interest income\b/i,
 ];
 
 // Prescriptive phrasing (descriptive-not-prescriptive rule). Soft.
