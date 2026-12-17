@@ -32,6 +32,7 @@ jobs:
           FRED_KEY: ${{ secrets.FRED_KEY }}
           ALPK: ${{ secrets.ALPK }}
           ALPS: ${{ secrets.ALPS }}
+          RLD_USER_AGENT: ${{ secrets.RLD_USER_AGENT }}   # SEC EDGAR agent string (same secret risk-language.yml uses) — JPM tangible book, fetch-market-data v4.22
         run: node .github/scripts/fetch-market-data.mjs
      
       - name: Compute signal accuracy
