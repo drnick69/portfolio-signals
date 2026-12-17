@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// benchmark-scorecard.mjs v1.5 — Signal-following P&L vs equal-weight and SPY.
+// benchmark-scorecard.mjs v1.6 — Signal-following P&L vs equal-weight and SPY.
 //
 // v1.1 (July 2026, first prod run feedback):
 //   • RETIREMENT DEBOUNCE — the point-in-time membership convention read
@@ -177,6 +177,47 @@
 //       not just the market.
 //     • NVDA enters the TWR series at n=0 like any new member; the EARLY (n<60)
 //       grade guard covers the small-sample period.
+//
+// v8.9.0 sync (December 2026) — ⚠ NOT NOTE-ONLY, the same ONE LIVE EDIT — a
+//   swap again, the first at a count of 15. BUILT ON the v8.8.0 sync above (the
+//   NVDA add): all five swaps and that add live in this file. The mechanism
+//   absorbs NOW → JPM generically: JPM joins membership at 1/15 on its first
+//   logged date, NOW stays on the internal book at its last LOGGED price and
+//   retires on the 3rd consecutive debounced absent day. No logic changes.
+//   membership_convention names this swap too, and the version bumps
+//   1.5 → 1.6 for the same provenance reason as before — header line, console
+//   banner and emitted version, all three.
+//   Expect, all designed behaviour:
+//     • TWO DAYS AT 16. The series' "members" field counts logged members
+//       plus any symbol still inside the debounce window, so it reads 16 on
+//       JPM's first two logged days and 15 again on the third, when NOW
+//       liquidates (it read 15 for two days at each 14-member swap, and 16 on
+//       2026-10-29 when two swaps landed together). The events log shows +JPM
+//       on the first day and −NOW on the third.
+//     • The stale-mark discontinuity recurs, and its size is not knowable at
+//       this build: paper-trader's MIGRATION_EXIT_PRICE for NOW is set at the
+//       paper-trader sync, the last code step of this swap. This file marks
+//       and then liquidates NOW at its LAST LOGGED price — whatever the final
+//       pre-deploy run records (79.95 on 2026-12-11, 77.99 on 2026-12-15).
+//       NOW is 3.8% of the equal-weight leg at the 2026-12-15 mark — well
+//       under 1/15, because the leg never rebalances and NOW has fallen — so
+//       each 1% between the two exit prices is about 4 basis points of the
+//       leg. Small and explainable; do not chase it.
+//     • On the third day NOW's proceeds (about $105K at that mark) join the
+//       day's $10K and split equally across the 15 logged members, JPM
+//       included: about $7.7K each instead of $667. A flow-mix step, not a
+//       mark — existing positions are untouched.
+//     • The equal-weight leg's factor mix moves from an enterprise-software
+//       growth name that paid no dividend to a money-center bank that pays
+//       one: software-multiple exposure out, rate-curve and credit-cycle
+//       exposure in. Excess-return comparisons across the swap boundary are
+//       not apples-to-apples — the membership changed, not just the market —
+//       and the price-return-only convention now understates one more member
+//       of the leg (ACCOUNTING NOTES, below).
+//     • JPM enters at zero weight and builds from new flow only. The grade is
+//       computed on the whole series (SEASONED at 188 days), so nothing in
+//       the output flags a new member's short history; the "EARLY guard"
+//       lines in the notes above describe the series, not the member.
 //
 // INPUTS (all existing history; no new state files):
 //   docs/history/paper-portfolio.json — the signal-following value series +
@@ -433,7 +474,7 @@ function windowTwr(series, key, days) {
 
 // ─── MAIN ────────────────────────────────────────────────────────────────────
 async function main() {
-  console.log("Benchmark Scorecard v1.5");
+  console.log("Benchmark Scorecard v1.6");
   console.log("========================");
   const first = paperHistory[0].date, last = paperHistory[paperHistory.length - 1].date;
   console.log(`Span: ${first} → ${last} (${paperHistory.length} trading days)`);
@@ -463,8 +504,8 @@ async function main() {
 
   const out = {
     generated: new Date().toISOString(),
-    version: "1.5",
-    membership_convention: "point-in-time via daily-log presence (approved v8.3 — no retroactive restatement; 1/12 before the MA/ISRG add, 1/14 after it, 1/15 after the NVDA add at v8.8.0; IBIT→RDDT swap at v8.4.0, RDDT→MLM swap at v8.5.0, PBR.A→UBER swap at v8.6.0 and ENB→CVX swap at v8.7.0 each held the count at 14, with the retiring symbol leaving on the 3rd debounced absent day; the NVDA add retires nothing)",
+    version: "1.6",
+    membership_convention: "point-in-time via daily-log presence (approved v8.3 — no retroactive restatement; 1/12 before the MA/ISRG add, 1/14 after it, 1/15 after the NVDA add at v8.8.0; IBIT→RDDT swap at v8.4.0, RDDT→MLM swap at v8.5.0, PBR.A→UBER swap at v8.6.0 and ENB→CVX swap at v8.7.0 each held the count at 14, and the NOW→JPM swap at v8.9.0 held it at 15, with the retiring symbol leaving on the 3rd debounced absent day each time; the NVDA add retires nothing)",
     days: series.length,
     date_range: { first, last },
     grade,
