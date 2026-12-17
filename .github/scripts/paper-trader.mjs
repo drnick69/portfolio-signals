@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// paper-trader.mjs v8.9 — Simulates portfolio performance following daily signals.
+// paper-trader.mjs v8.10 — Simulates portfolio performance following daily signals.
 // Starting: $1M equally distributed across the holdings present on day one.
 // Daily: $10,000 new capital. Buys the 3 buy signals, trims the trim signal.
 //
@@ -287,6 +287,58 @@
 //       no migration waits on a price, so this file can land before or after the
 //       rest of the v8.8.0 set with no effect either way; it does nothing
 //       NVDA-specific until generate-signals v8.8.0 first assigns the name.
+//
+// v8.10: HOLDINGS SWAP — NOW → JPM (JPMorgan Chase). BUILT ON v8.9 (the NVDA
+//       add, note-only, over v8.8's ENB → CVX and v8.7's last-known-price
+//       marks): everything above lives in this file, so v8.10 supersedes v8.9 —
+//       deploy this one, not both. Same true-swap path and mechanic as
+//       v8.4–v8.8; this build is the map entry and the exit price, nothing
+//       else. NO CODE PATH CHANGES.
+//
+//       THE SECOND MULTI-HOP LINEAGE. NOW is already a TARGET in the map (the
+//       V7.6 "ETHA": "NOW" entry), so "NOW": "JPM" makes ETHA → NOW → JPM — the
+//       IBIT → RDDT → MLM shape. The v8.5 chain resolution absorbs it with no
+//       change: resolveTerminalSymbol("NOW") returns JPM in one hop with
+//       via = []; resolveTerminalSymbol("ETHA") returns JPM with via = ["NOW"]
+//       and still no-ops, because ETHA left the book at V7.6. Re-verified at
+//       build time: live NOW alone (exits at the price below), a hypothetical
+//       stranded ETHA alone (resolves to JPM, not to an unpriceable NOW), both
+//       present (each consumed exactly once, merged into ONE JPM position),
+//       and no cycle anywhere in the map.
+//
+//       EXIT PRICE: 82 (assumed exit, given 2026-12-15), SET IN THIS FILE, per
+//       the v8.6 rule; as an override it outranks the v8.7 last-known-price
+//       fallback. As of the 2026-12-15 book the position is 3,791.9766 NOW
+//       shares at a 383,259.77 cost basis (avg 101.0712). At 82 it exits for
+//       310,942.08, REALIZING A LOSS of 72,317.69 (−18.9%) against cost —
+//       ENB's direction, not PBR.A's. (NOW took buys on 12-10, 12-11 and
+//       12-15; if a buy or trim changes the position before the swap runs, the
+//       swap sells whatever is held then. Only the price is fixed here.)
+//
+//       ⚠ 82 IS ABOVE THE BOOK'S LAST MARK — the first swap where that gap is
+//       not small. NOW was last logged at 77.99 (2026-12-15), so against that
+//       mark the swap re-marks the position UP 5.1%: about +15.2K, +0.5% of
+//       total_value, on the day it runs (ENB's exit was 0.9% under its last
+//       mark, on a position about an eighth the size). That is the decided
+//       exit, not an error — but know where it lands:
+//         • total_value steps by shares × (82 − last mark). Whatever the final
+//           pre-deploy run logs for NOW replaces 77.99 in that arithmetic.
+//         • benchmark-scorecard's equal-weight leg liquidates NOW at its last
+//           LOGGED price, not at 82, so the signal leg books the step and the
+//           equal-weight leg does not. On the 2026-12-15 book that lifts the
+//           since-inception "signal vs EW" excess by about 0.54 pp on the swap
+//           day, from the exit mark alone. Explainable; do not read it as
+//           signal skill, and do not chase it.
+//
+//       ⚠ DEPLOY THIS FILE IN THE SAME COMMIT AS fetch-market-data v4.22, which
+//       removes NOW from SYMBOLS. Under the v8.7 carry-forward a late landing
+//       does not drop NOW out of total_value — it is marked at its last known
+//       price — but the swap does not execute until this file is live, so the
+//       book would sit holding a retired name at a stale mark. Landing this
+//       file EARLIER than the rest is harmless: the migration waits, logging
+//       "JPM price unavailable", until generate-signals v8.9.0 scores JPM. And
+//       per the v8.6 rule the exit price is in THIS commit: the swap is
+//       one-time, so a price committed after its first run changes nothing.
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync } from "fs";
 
@@ -447,6 +499,7 @@ if (portfolio.history.some(h => h.date === date)) {
 // v8.5: RDDT → MLM (executed 2026-08-21, cost-basis fallback — see v8.6 note).
 // v8.6: PBR.A → UBER.
 // v8.8: ENB → CVX.
+// v8.10: NOW → JPM (which extends the V7.6 lineage: ETHA → NOW → JPM).
 //
 // Mechanic (v8.4, corrected): the retiring position is SOLD at its exit price
 // and the proceeds are redeployed into the new symbol at today's price. Cash
@@ -464,8 +517,9 @@ if (portfolio.history.some(h => h.date === date)) {
 // Safe to leave in indefinitely — removable after one successful run.
 // Entries are LINEAGE, not shortcuts: each records what a symbol actually
 // became at the time. Chains are resolved at run time by
-// resolveTerminalSymbol(), so IBIT → RDDT → MLM lands on MLM in one hop.
-const HOLDINGS_MIGRATION = { "ETHA": "NOW", "IBIT": "RDDT", "RDDT": "MLM", "PBR.A": "UBER", "ENB": "CVX" };
+// resolveTerminalSymbol(), so IBIT → RDDT → MLM lands on MLM in one hop (and,
+// from v8.10, ETHA → NOW → JPM on JPM).
+const HOLDINGS_MIGRATION = { "ETHA": "NOW", "IBIT": "RDDT", "RDDT": "MLM", "PBR.A": "UBER", "ENB": "CVX", "NOW": "JPM" };
 
 // ── CHAIN RESOLUTION (v8.5) ─────────────────────────────────────────────────
 // Follow a migration chain to its terminal symbol. Necessary because a
@@ -498,8 +552,8 @@ function resolveTerminalSymbol(sym) {
 //   then no-ops forever. An exit price committed after that run changes
 //   nothing. That is exactly how RDDT → MLM ran in cost-basis fallback on
 //   2026-08-21 despite "RDDT": 150 below (see the v8.6 header note).
-//   PBR.A's price (v8.6) and ENB's (v8.8) are set below, each in the same file
-//   that adds its map entry.
+//   PBR.A's price (v8.6), ENB's (v8.8) and NOW's (v8.10) are set below, each in
+//   the same file that adds its map entry.
 //
 // Settled entries — documentation of what ran, not live settings:
 //   • IBIT: null — IBIT → RDDT executed 2026-08-05 in cost-basis fallback.
@@ -529,6 +583,12 @@ const MIGRATION_EXIT_PRICE = {
   // LOSS of 1,656.23 (−4.2%) against cost — the loss cost-basis fallback would
   // have silently hidden.
   "ENB": 48.26,   // exit price, decision 2026-10-27 — live, executes on the first post-deploy run
+  // v8.10: as of the 2026-12-15 book, 3,791.9766 NOW shares at a 383,259.77
+  // cost basis (avg 101.0712). At 82 the position exits for 310,942.08,
+  // REALIZING A LOSS of 72,317.69 (−18.9%) against cost — and re-marking it
+  // 5.1% ABOVE its last logged price (77.99), about +15.2K on the day. See the
+  // v8.10 header note for where that step shows up.
+  "NOW": 82,      // assumed exit, given 2026-12-15 — live, executes on the first post-deploy run that prices JPM
 };
 
 const swaps = [];
