@@ -342,6 +342,70 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "fs";
 //   Still: every schema change to this file should build on the CURRENT
 //   deployed header, so the repair is never needed.
 
+// ── V8.9.0 (December 2026): HOLDINGS SWAP telemetry — NOW out, JPM in
+//   (fetch-market-data v4.22 / score-engine V8.8 / generate-signals v8.9.0
+//   sync; 15 holdings preserved). BUILT ON V8.8.0 (NVDA add) — every prior swap
+//   and add lives in this file, and the JPM columns append after NVDA's, so
+//   V8.9.0 supersedes V8.8.0: deploy this one, not both.
+//   REUSED columns (no new width — the payload already matches):
+//   regime / regime_driver / regime_basis (JPM writes benign | normal |
+//   stress_level | stress_velocity | stress_both | base; the driver is the ICE
+//   BofA US High Yield OAS in BASIS POINTS; the basis reads "hy_oas_bp"),
+//   market_cap_busd, and cycle_gate_active / cycle_gate_side.
+//   ★★ cycleGateState() GAINS A THIRD BASIS AND A THIRD SIDE. score-engine
+//   V8.8's JPM branch enforces its RETURN GATE on the same cycle_gate_* flags
+//   CVX and NVDA use, so the two existing columns carry it with no new width:
+//     "no_buy"  — tangible book unverified, stale or missing: the BLENDED
+//                 strategic score was floored at 0. FAILS CLOSED.
+//     "no_trim" — STRESS credit regime with the franchise intact: capped at 0.
+//     "neutral" — both at once: pinned at 0. NEW VALUE in cycle_gate_side —
+//                 any consumer that enumerates the two older sides must admit
+//                 it (signal-accuracy carries the column as a string).
+//   44 NEW columns (pure append; JPM rows only — blank elsewhere):
+//   • hy_oas_90d_change_bp, hy_oas_5d_change_bp, credit_velocity_missing — the
+//     velocity leg of the regime and its label: TRUE = the 90-day change was
+//     unavailable and the regime was decided on the level alone. (The macro
+//     column hy_oas is the same series in PERCENT.)
+//   • tbv_per_share, tbv_source, tbv_period_end, tbv_age_days, tbv_verified,
+//     price_to_tbv — the flagship lens's input, from SEC filings. ★ tbv_verified
+//     labels price_to_tbv: FALSE = unreconciled, stale (> 125 days) or out of
+//     band, and the gate holds the buy side shut. Implied ROTCE is NOT stored:
+//     it is price_to_tbv × 5 + 5 (COE 10%, g 5%) for any row.
+//   • tbv_per_share_xbrl, tbv_anchor_residual_pct — the raw filing arithmetic
+//     and its gap to the reported figure at the anchor period (% of tangible
+//     common equity; tolerance 2%). The health of the read, row by row.
+//   • common_equity_busd, goodwill_busd, other_intangibles_busd,
+//     intangibles_dtl_busd, common_shares_period_end_b — the components, so the
+//     per-share value can be recomputed. Blank when unreconciled.
+//   • bac_/wfc_/c_/gs_/ms_p_tbv, peer_median_p_tbv, peer_p_tbv_count,
+//     premium_to_peer_median_pct — the peer MEDIAN (never one bank; blank below
+//     three). ⚠ The premium is not a signal on its own: its zone depends on the
+//     ROTCE lead and on the regime (stretched in stress = flight to quality).
+//   • jpm_/bac_/wfc_/c_/gs_/ms_30d_return_pct, peer_median_30d_return_pct,
+//     peer_return_count, peer_spread_30d_pp, peer_spread_mean_1y_pp,
+//     peer_spread_sd_1y_pp, peer_spread_obs, peer_spread_adj_pp, peer_spread_z,
+//     peer_dislocation_basis, peer_dislocation_active, peer_dislocation_strong,
+//     jpm_1y_return_pct, peer_median_1y_return_pct — THE signature tactical
+//     setup. ★ peer_dislocation_basis labels the two flags: "z_score" = the
+//     full read; "drift_adjusted_fallback" = indicative, half weight in the
+//     engine. NOT folded into the twin or cohort spread columns: this spread is
+//     to a median and is read against its own trend, a different quantity.
+//   • kbwb_vs_spy_30d_pp — the bank factor, spread only.
+//   No LLM-sourced scaffolds this time (card charge-offs, CET1 buffer, core
+//   ROTCE, the guides): nothing in fetch v4.22 populates them, so they would be
+//   blank on every row. They append when a source exists.
+//   JSONL: the same 44 values as FLAT keys under each holding, with the SAME
+//   names as the columns — so rebuild-signals-csv rebuilds every one of them
+//   from a same-named flat key and needs no JPM mapping. Null on non-JPM
+//   entries. cycle_gate_active / cycle_gate_side now populate on JPM entries.
+//   Every pre-existing key and value is unchanged.
+//   • NO columns are removed. NOW's (now_pe, crm_pe, wday_pe, adbe_pe,
+//     now_30d_return_pct, igv_vs_spy_30d_pp and its fundamentals) stay and go
+//     blank from the first post-swap row, as RDDT's did.
+//   DEPLOY ORDERING — unchanged from V8.8.0: the header migration is a pure
+//   append (the on-disk header is a strict prefix of this one), existing rows
+//   are padded once, and signal-accuracy's width contract is dynamic.
+
 // ── V8.8.0 (October 2026): HOLDINGS ADD telemetry — NVDA (fetch-market-data
 //   v4.21 / score-engine V8.7 / generate-signals v8.8.0 sync; 14 → 15
 //   holdings). An ADD, not a swap (the V8.3.0 MA/ISRG precedent): nothing
@@ -702,7 +766,11 @@ function valueTrapGateState(s) {
 //   active false — gate evaluated and clear (side null)
 //   active null  — not evaluated for this holding (every non-CVX archetype)
 // Keyed off regime_basis rather than the ticker, as valueTrapGateState() is.
-const CYCLE_GATE_BASES = new Set(["brent_vs_70_deck_pct", "guided_sequential_growth_pct"]);   // V8.8.0: CVX + NVDA
+// ── V8.9.0: also JPM's RETURN GATE (score-engine V8.8) — the same two flags,
+//   keyed off a third regime_basis, with a THIRD side: "no_buy" (tangible book
+//   unverified — fails closed) | "no_trim" (stress, franchise intact) |
+//   "neutral" (both: the blended strategic score is pinned at 0).
+const CYCLE_GATE_BASES = new Set(["brent_vs_70_deck_pct", "guided_sequential_growth_pct", "hy_oas_bp"]);   // V8.8.0: CVX + NVDA · V8.9.0: + JPM
 function cycleGateState(s) {
   if (!CYCLE_GATE_BASES.has(resolveRegime(s).regime_basis)) return { active: null, side: null };
   const active = s.strategic?.cycle_gate_active === true;
@@ -1203,6 +1271,45 @@ const CSV_HEADERS = [
   "insider_plan_based",
   // ⚠ Guardrail (g): duration_changing / nvda_asset / noise — never on sight.
   "taiwan_headline_class",
+  // ─── V8.9.0 JPM additions (appended for CSV back-compat; JPM row only) ───
+  // ── The credit regime's inputs. The driver itself is the reused
+  // regime_driver (= ICE BofA US High Yield OAS in bp; the macro column hy_oas
+  // is the same series in percent); regime_basis reads "hy_oas_bp"; regime
+  // carries the leg that fired. ★ credit_velocity_missing labels regime: TRUE =
+  // the 90-day change was unavailable, so the regime was set on the level alone.
+  "hy_oas_90d_change_bp", "hy_oas_5d_change_bp", "credit_velocity_missing",
+  // ── TANGIBLE BOOK — the flagship lens's denominator, computed by fetch v4.22
+  // from SEC filings and reconciled to the reported figure at the anchor
+  // period. ★ tbv_verified labels price_to_tbv: FALSE = unreconciled, stale or
+  // out of band, and the return gate holds the buy side shut. Implied ROTCE is
+  // price_to_tbv × 5 + 5 (COE 10%, g 5%) — derivable, so not stored.
+  "tbv_per_share", "tbv_source", "tbv_period_end", "tbv_age_days", "tbv_verified", "price_to_tbv",
+  // The raw filing arithmetic and its gap to the reported figure at the anchor
+  // (% of tangible common equity; tolerance 2%) — the health of the read.
+  "tbv_per_share_xbrl", "tbv_anchor_residual_pct",
+  // The components — (common equity − goodwill − other intangibles + residual)
+  // / shares recomputes tbv_per_share for any row. Blank when unreconciled.
+  "common_equity_busd", "goodwill_busd", "other_intangibles_busd", "intangibles_dtl_busd", "common_shares_period_end_b",
+  // ── PEER MEDIAN on price to tangible book (BAC / WFC / C / GS / MS — never
+  // one bank; blank below three). ⚠ premium_to_peer_median_pct is not a signal
+  // on its own: its zone depends on the ROTCE lead and the regime.
+  "bac_p_tbv", "wfc_p_tbv", "c_p_tbv", "gs_p_tbv", "ms_p_tbv", "peer_median_p_tbv", "peer_p_tbv_count", "premium_to_peer_median_pct",
+  // ★ THE signature tactical setup — JPM's 30-session spread to the peer
+  // median, less its own trailing mean, in trailing SDs (z ≤ −1.5 setup, ≤ −2.0
+  // strong). peer_dislocation_basis labels the two flags: "z_score" or
+  // "drift_adjusted_fallback" (indicative). NOT folded into the twin / cohort
+  // spread columns — a spread to a median read against its own trend.
+  "jpm_30d_return_pct", "bac_30d_return_pct", "wfc_30d_return_pct", "c_30d_return_pct", "gs_30d_return_pct", "ms_30d_return_pct",
+  "peer_median_30d_return_pct", "peer_return_count", "peer_spread_30d_pp",
+  "peer_spread_mean_1y_pp", "peer_spread_sd_1y_pp", "peer_spread_obs", "peer_spread_adj_pp", "peer_spread_z",
+  "peer_dislocation_basis", "peer_dislocation_active", "peer_dislocation_strong",
+  "jpm_1y_return_pct", "peer_median_1y_return_pct",
+  // Bank factor overlay — spread only, as for xle/xlb/xly/ihi/igv/smh.
+  "kbwb_vs_spy_30d_pp",
+  // ★★ score-engine V8.8's RETURN GATE reuses cycle_gate_active /
+  // cycle_gate_side above (cycleGateState() now evaluates this branch too):
+  // "no_buy" = tangible book unverified (floored at 0) · "no_trim" = stress
+  // with the franchise intact (capped at 0) · "neutral" = both (pinned at 0).
 ].join(",");
 
 // ── V8.2.0: CSV HEADER MIGRATION (pure-append schema evolution) ──────────────
@@ -1780,6 +1887,58 @@ for (const s of normalized) {
     esc(md.fundamentals?.diluted_shares_m ?? ""),
     esc(md.fundamentals?.insider_plan_based ?? ""),
     esc(md.fundamentals?.taiwan_headline_class ?? ""),
+    // ─── V8.9.0 JPM additions (only JPM row populates these) ─────────────
+    // Credit-regime velocity leg (payload block credit_regime is an OBJECT;
+    // the fundamentals copies are the fallback on a re-logged row).
+    md.credit_regime?.hy_oas_90d_change_bp ?? md.fundamentals?.hy_oas_90d_change_bp ?? "",
+    md.credit_regime?.hy_oas_5d_change_bp ?? md.fundamentals?.hy_oas_5d_change_bp ?? "",
+    md.credit_regime?.velocity_missing ?? "",
+    // Tangible book — from SEC filings; tbv_verified labels price_to_tbv.
+    md.tangible_book?.tbv_per_share ?? md.fundamentals?.tbv_per_share ?? "",
+    esc(md.tangible_book?.source ?? md.fundamentals?.tbv_source ?? ""),
+    esc(md.tangible_book?.period_end ?? md.fundamentals?.tbv_period_end ?? ""),
+    md.tangible_book?.age_days ?? "",
+    md.tangible_book?.verified ?? md.fundamentals?.tbv_verified ?? "",
+    md.tangible_book?.price_to_tbv ?? md.fundamentals?.price_to_tbv ?? "",
+    md.tangible_book?.tbv_per_share_xbrl ?? "",
+    md.tangible_book?.anchor?.residual_pct_of_tce ?? "",
+    // Components — read from fundamentals, where fetch withholds them (null)
+    // unless the book reconciled.
+    md.fundamentals?.common_equity_busd ?? "",
+    md.fundamentals?.goodwill_busd ?? "",
+    md.fundamentals?.other_intangibles_busd ?? "",
+    md.fundamentals?.intangibles_dtl_busd ?? "",
+    md.fundamentals?.common_shares_period_end_b ?? "",
+    // Peer median on P/TBV.
+    md.cohort_valuation?.bac_p_tbv ?? "",
+    md.cohort_valuation?.wfc_p_tbv ?? "",
+    md.cohort_valuation?.c_p_tbv ?? "",
+    md.cohort_valuation?.gs_p_tbv ?? "",
+    md.cohort_valuation?.ms_p_tbv ?? "",
+    md.cohort_valuation?.peer_median_p_tbv ?? "",
+    md.cohort_valuation?.peer_median_p_tbv !== undefined ? (md.cohort_valuation.peers_available ?? "") : "",
+    md.cohort_valuation?.premium_to_peer_median_pct ?? "",
+    // Peer-median dislocation.
+    md.cohort_relative?.jpm_30d_return_pct ?? "",
+    md.cohort_relative?.bac_30d_return_pct ?? "",
+    md.cohort_relative?.wfc_30d_return_pct ?? "",
+    md.cohort_relative?.c_30d_return_pct ?? "",
+    md.cohort_relative?.gs_30d_return_pct ?? "",
+    md.cohort_relative?.ms_30d_return_pct ?? "",
+    md.cohort_relative?.peer_median_30d_return_pct ?? "",
+    md.cohort_relative?.peer_median_30d_return_pct !== undefined ? (md.cohort_relative.peers_available ?? "") : "",
+    md.cohort_relative?.peer_spread_30d_pp ?? "",
+    md.cohort_relative?.peer_spread_mean_1y_pp ?? "",
+    md.cohort_relative?.peer_spread_sd_1y_pp ?? "",
+    md.cohort_relative?.peer_spread_obs ?? "",
+    md.cohort_relative?.peer_spread_adj_pp ?? "",
+    md.cohort_relative?.peer_spread_z ?? "",
+    esc(md.cohort_relative?.peer_dislocation_basis ?? ""),
+    md.cohort_relative?.peer_dislocation_active ?? "",
+    md.cohort_relative?.peer_dislocation_strong ?? "",
+    md.cohort_relative?.jpm_1y_return_pct ?? "",
+    md.cohort_relative?.peer_median_1y_return_pct ?? "",
+    md.factor_flow?.kbwb_vs_spy_30d_pp ?? "",
   ].join(",");
 
   csvContent += row + "\n";
@@ -2458,6 +2617,64 @@ const dailyEntry = {
       insider_plan_based:              md.fundamentals?.insider_plan_based ?? null,
       // ⚠ Guardrail (g): classified, never scored on sight.
       taiwan_headline_class:           md.fundamentals?.taiwan_headline_class ?? null,
+
+      // ─── V8.9.0 JPM (fetch v4.22 / score-engine V8.8) ─────────────────────
+      // FLAT keys with the SAME names as the CSV columns — so
+      // rebuild-signals-csv rebuilds each from a same-named flat key and needs
+      // no JPM mapping. Null on non-JPM entries.
+      // Credit-regime velocity leg. The level is regime_driver (bp); the macro
+      // block's hy_oas is the same series in percent.
+      hy_oas_90d_change_bp:            md.credit_regime?.hy_oas_90d_change_bp ?? md.fundamentals?.hy_oas_90d_change_bp ?? null,
+      hy_oas_5d_change_bp:             md.credit_regime?.hy_oas_5d_change_bp ?? md.fundamentals?.hy_oas_5d_change_bp ?? null,
+      credit_velocity_missing:         md.credit_regime?.velocity_missing ?? null,
+      // Tangible book — from SEC filings. ★ tbv_verified labels price_to_tbv;
+      // implied ROTCE = price_to_tbv × 5 + 5 (COE 10%, g 5%), not stored.
+      tbv_per_share:                   md.tangible_book?.tbv_per_share ?? md.fundamentals?.tbv_per_share ?? null,
+      tbv_source:                      md.tangible_book?.source ?? md.fundamentals?.tbv_source ?? null,
+      tbv_period_end:                  md.tangible_book?.period_end ?? md.fundamentals?.tbv_period_end ?? null,
+      tbv_age_days:                    md.tangible_book?.age_days ?? null,
+      tbv_verified:                    md.tangible_book?.verified ?? md.fundamentals?.tbv_verified ?? null,
+      price_to_tbv:                    md.tangible_book?.price_to_tbv ?? md.fundamentals?.price_to_tbv ?? null,
+      tbv_per_share_xbrl:              md.tangible_book?.tbv_per_share_xbrl ?? null,
+      tbv_anchor_residual_pct:         md.tangible_book?.anchor?.residual_pct_of_tce ?? null,
+      common_equity_busd:              md.fundamentals?.common_equity_busd ?? null,
+      goodwill_busd:                   md.fundamentals?.goodwill_busd ?? null,
+      other_intangibles_busd:          md.fundamentals?.other_intangibles_busd ?? null,
+      intangibles_dtl_busd:            md.fundamentals?.intangibles_dtl_busd ?? null,
+      common_shares_period_end_b:      md.fundamentals?.common_shares_period_end_b ?? null,
+      // Peer median on P/TBV — never one bank; null below three.
+      bac_p_tbv:                       md.cohort_valuation?.bac_p_tbv ?? null,
+      wfc_p_tbv:                       md.cohort_valuation?.wfc_p_tbv ?? null,
+      c_p_tbv:                         md.cohort_valuation?.c_p_tbv ?? null,
+      gs_p_tbv:                        md.cohort_valuation?.gs_p_tbv ?? null,
+      ms_p_tbv:                        md.cohort_valuation?.ms_p_tbv ?? null,
+      peer_median_p_tbv:               md.cohort_valuation?.peer_median_p_tbv ?? null,
+      peer_p_tbv_count:                md.cohort_valuation?.peer_median_p_tbv !== undefined ? (md.cohort_valuation.peers_available ?? null) : null,
+      premium_to_peer_median_pct:      md.cohort_valuation?.premium_to_peer_median_pct ?? null,
+      // Peer-median dislocation — THE signature tactical setup. ★
+      // peer_dislocation_basis labels the two flags (z_score = full read;
+      // drift_adjusted_fallback = indicative).
+      jpm_30d_return_pct:              md.cohort_relative?.jpm_30d_return_pct ?? null,
+      bac_30d_return_pct:              md.cohort_relative?.bac_30d_return_pct ?? null,
+      wfc_30d_return_pct:              md.cohort_relative?.wfc_30d_return_pct ?? null,
+      c_30d_return_pct:                md.cohort_relative?.c_30d_return_pct ?? null,
+      gs_30d_return_pct:               md.cohort_relative?.gs_30d_return_pct ?? null,
+      ms_30d_return_pct:               md.cohort_relative?.ms_30d_return_pct ?? null,
+      peer_median_30d_return_pct:      md.cohort_relative?.peer_median_30d_return_pct ?? null,
+      peer_return_count:               md.cohort_relative?.peer_median_30d_return_pct !== undefined ? (md.cohort_relative.peers_available ?? null) : null,
+      peer_spread_30d_pp:              md.cohort_relative?.peer_spread_30d_pp ?? null,
+      peer_spread_mean_1y_pp:          md.cohort_relative?.peer_spread_mean_1y_pp ?? null,
+      peer_spread_sd_1y_pp:            md.cohort_relative?.peer_spread_sd_1y_pp ?? null,
+      peer_spread_obs:                 md.cohort_relative?.peer_spread_obs ?? null,
+      peer_spread_adj_pp:              md.cohort_relative?.peer_spread_adj_pp ?? null,
+      peer_spread_z:                   md.cohort_relative?.peer_spread_z ?? null,
+      peer_dislocation_basis:          md.cohort_relative?.peer_dislocation_basis ?? null,
+      peer_dislocation_active:         md.cohort_relative?.peer_dislocation_active ?? null,
+      peer_dislocation_strong:         md.cohort_relative?.peer_dislocation_strong ?? null,
+      jpm_1y_return_pct:               md.cohort_relative?.jpm_1y_return_pct ?? null,
+      peer_median_1y_return_pct:       md.cohort_relative?.peer_median_1y_return_pct ?? null,
+      // Bank factor — spread only.
+      kbwb_vs_spy_30d_pp:              md.factor_flow?.kbwb_vs_spy_30d_pp ?? null,
 
       // Det/LLM/blended scores per timeframe
       tactical: {
