@@ -1,7 +1,79 @@
 #!/usr/bin/env node
-// generate-signals.mjs v8.8.0 — Hybrid scoring: 50% deterministic + 50% LLM.
+// generate-signals.mjs v8.9.0 — Hybrid scoring: 50% deterministic + 50% LLM.
 // Deterministic layer handles RSI, 52w position, MAs, valuation math.
 // LLM handles qualitative interpretation, catalysts, risks, rationale text.
+// v8.9.0: HOLDINGS SWAP — sold NOW (ServiceNow, ai_workflow_quality_compounder,
+//       20/35/45), bought JPM (JPMorgan Chase, fortress_franchise_capital_
+//       compounder, 20/35/45). 15 holdings preserved. BUILT ON v8.8.0 (NVDA
+//       add): every prior swap and add lives in this file, so v8.9.0
+//       supersedes v8.8.0 — deploy this one, not both.
+//       Syncs to score-engine V8.8 + fetch-market-data v4.22.
+//       JPM: a FORTRESS FRANCHISE whose real product is RETURN ON TANGIBLE
+//       COMMON EQUITY (a 17% through-the-cycle target; 20% in Q3 2026), sitting
+//       on a CREDIT CYCLE that sets the level of every reported number and
+//       wrapped in reporting optics that mislead in both directions. Scored on
+//       WHAT RETURN THE PRICE DISCOUNTS — implied ROTCE = P/TBV × 5 + 5 at COE
+//       10% / g 5%, on a tangible book taken from SEC filings — never on a
+//       multiple of an earnings number.
+//       (a) Per-holding prompt blocks: JPM (credit-regime line with the level,
+//         the 90-day velocity leg, its trigger and the weights in force; the
+//         TANGIBLE BOOK line — verified or not, with P/TBV, implied ROTCE at
+//         three costs of equity and the buy lines; the live return-gate state
+//         from the deterministic result; a drawdown line; the reported-P/E
+//         warning; six-bank P/TBV with the peer-median premium and what its
+//         zone depends on; the peer-median dislocation with its trailing mean,
+//         SD and z; KBWB factor flow). Track A carries the data lines; both
+//         tracks carry the guidance. No "fundamentals when sourced" lines:
+//         nothing in fetch v4.22 populates them for JPM, and a line that can
+//         never print is dead code.
+//       (b) SEVEN CALIBRATION GUARDRAILS carried into the prompt, all mirroring
+//         score-engine V8.8 so the LLM cannot reintroduce on the qualitative
+//         side what the engine deliberately gated:
+//         - SIGNIFICANT ITEMS + CALENDAR TRAP: reported trailing P/E is never
+//           scored (a $4.6B Visa gain in Q2 2026; securities losses in Q3).
+//         - MARKETS-NII TRAP: total NII is never scored; NII ex-Markets only.
+//         - CAPITAL OPTICS: a CET1 decline is classified (deployment vs
+//           losses); sector capital relief is not JPMorgan relief — nothing is
+//           scored from the December 10, 2026 final rules until JPMorgan
+//           quantifies its own requirement.
+//         - INVESTMENT-SPEND ASYMMETRY: negative jaws and a raised expense
+//           guide are penalized only when core ROTCE has eroded below 18.5%.
+//         - PRUDENCE ≠ DETERIORATION: reserve builds are classified.
+//         - SUCCESSION: a falsifier watch, never a score input.
+//         - ★ SELL-SIDE NAME TRAP: a NEGATIVE CONSTRAINT in both tracks —
+//           stories in which JPMorgan is the SOURCE (a rating on another
+//           company, a strategist's call, a fund, a conference) are not JPM
+//           news and may not be cited or scored. The AMKBY lesson applied to a
+//           name that is also the world's most-quoted research desk.
+//       (c) RETURN GATE: the prompt states the live side from the deterministic
+//         result (no_buy on an unverified tangible book — fails closed; no_trim
+//         in a stress regime with the franchise intact; neutral when both) and
+//         what the engine cannot see: core ROTCE, so the engine never reads
+//         RICH and the trim read of the flagship lens is the model's.
+//       (d) Headline moves (a −3% session) are classified, not reflexively
+//         scored: sector_macro / guidance / credit_event / cyber_legal /
+//         sell_side_name. Precedent: December 9–10, 2026 — expense guide raised,
+//         then −3.04% with the bank index −3% the same day.
+//       (e) EARNINGS WINDOW: Q4 2026 is EXPECTED 2027-01-14 before the open —
+//         from third-party calendars, NOT confirmed by the company at build
+//         time; the prompt says so and asks the model to confirm it. No date is
+//         hard-coded in logic.
+//       (f) TICKER_NEGATIVE_CONSTRAINTS: JPM gets NO hard entry — deliberately,
+//         and unlike MLM/UBER/CVX/NVDA. See the note at the map: every phrase
+//         that fingerprints the sell-side trap also appears in a CORRECT
+//         disambiguation, so a hard [IDENTITY] ban would burn corrective turns
+//         on right answers. The trap is handled in the prompt here and by a
+//         hard gate in claire-summary.
+//       (g) VERIFY_RUN_BUDGET unchanged at 8: a swap, 15 holdings before and
+//         after (~0.5 per holding density preserved — the v8.3.0 rule).
+//       Removals: NOW's HOLDINGS entry; the isNOW flag (both tracks);
+//       nowGuidance (full + search); the eight NOW data lines (drawdown, cohort
+//       valuation vs CRM/WDAY/ADBE, cohort rotation, IGV factor flow, real
+//       rate, DXY, fundamentals, EPS revisions). "ai_workflow_quality_
+//       compounder" was never in CYCLICAL_ARCHETYPES — nothing to remove
+//       there. Mentions of NOW inside MA's guidance are analogies
+//       and stay. score-engine retains its NOW branches for historical
+//       re-scoring — different contract; this file only runs forward.
 // v8.8.0: HOLDINGS ADD — NVDA (NVIDIA, ai_compute_platform_cycle_leader,
 //       20/35/45). 14 → 15 holdings. An ADD, not a swap (the v8.3.0 MA/ISRG
 //       precedent): nothing retires, no slot's logic transfers, no removals.
@@ -502,6 +574,27 @@ const TICKER_NEGATIVE_CONSTRAINTS = {
   // sentence). Those risks are handled in the prompt guidance instead, where
   // they cost nothing when the model is right.
   "NVDA":  ["screen reader", "nonvisual desktop", "nv access"],            // NVDA is NVIDIA Corporation (accelerated computing), never the screen reader
+  // "JPM" — deliberately NO entry (v8.9.0), and this is the opposite call from
+  // MLM/UBER/CVX/NVDA, so the reasoning is recorded for a future reader:
+  //   • The collision is real and structural — "JPMorgan" is also the name on
+  //     the most-quoted research desk in the world, so "JPMorgan raises its
+  //     target on X" / "JPMorgan strategists say…" headlines are about X or
+  //     the market, never about JPM the stock (the SELL-SIDE NAME TRAP).
+  //   • But no term fingerprints it with ZERO legitimate use, which is the
+  //     test the exception entries above pass. Every candidate — "jpmorgan
+  //     analyst", "jpmorgan strategist", "jpmorgan raised its price target",
+  //     "j.p. morgan asset management", "healthcare conference" — also appears
+  //     in a CORRECT output that is disambiguating exactly as the prompt
+  //     demands ("the only JPMorgan headline today was a J.P. Morgan analyst
+  //     call on Nvidia — not JPM news"), and Asset & Wealth Management is one
+  //     of JPM's own segments. A hard [IDENTITY] fail on an accurate
+  //     disambiguation burns a corrective turn for no reason — the Lockheed
+  //     reasoning in the MLM note above, applied to the whole class.
+  //   • "morgan stanley" is likewise NOT banned: it is one of the five peers
+  //     and correct outputs name it constantly.
+  // The trap is handled where it costs nothing when the model is right: a
+  // NEGATIVE CONSTRAINT in the JPM guidance (both tracks), and a hard gate on
+  // the plain-English layer in claire-summary.
 };
 
 // Semantic + integrity checks on an accepted record_scores payload. Returns an
@@ -568,7 +661,7 @@ const HOLDINGS = [
   { symbol: "LIN",   name: "Linde plc",       sector: "Industrial Gas",     archetype: "oligopoly_quality_compounder",     weights: { t:.20, p:.35, s:.45 } },
   { symbol: "MSFT",  name: "Microsoft",       sector: "AI Infrastructure",  archetype: "ai_infra_quality_compounder",      weights: { t:.20, p:.35, s:.45 } },
   { symbol: "TMO",   name: "Thermo Fisher",   sector: "Life Sciences Tools",archetype: "life_sciences_quality_compounder", weights: { t:.20, p:.35, s:.45 } },
-  { symbol: "NOW",   name: "ServiceNow",      sector: "AI Workflow SaaS",   archetype: "ai_workflow_quality_compounder",   weights: { t:.20, p:.35, s:.45 } },
+  { symbol: "JPM",   name: "JPMorgan Chase",  sector: "Money-Center Banking", archetype: "fortress_franchise_capital_compounder", weights: { t:.20, p:.35, s:.45 } }, // ← v8.9.0 (SWAP — NOW's slot)
   { symbol: "CVX",   name: "Chevron",         sector: "Integrated Oil & Gas", archetype: "integrated_major_capital_returner", weights: { t:.20, p:.35, s:.45 } }, // ← v8.7.0
   { symbol: "GLNCY", name: "Glencore",        sector: "Diversified Mining", archetype: "diversified_commodity_trader",     weights: { t:.20, p:.35, s:.45 } },
   { symbol: "MLM",   name: "Martin Marietta Materials", sector: "Construction Aggregates", archetype: "reserve_moat_infrastructure_compounder", weights: { t:.20, p:.35, s:.45 } }, // ← v8.5.0
@@ -585,6 +678,7 @@ const HOLDINGS = [
 // PBR.A removed in v8.6.0 (em_state_oil_dividend no longer in book).
 // CVX (v8.7.0) deliberately NOT added — explicit $70-deck normalization supersedes the inverted-P/E rule.
 // NVDA (v8.8.0) deliberately NOT added — the inversion does not apply in expansion, and in digestion the cycle-position gate owns the trough explicitly.
+// JPM (v8.9.0) deliberately NOT added — reported trailing P/E is never scored at all (significant items), and the stress side of the return gate owns the trough explicitly.
 const CYCLICAL_ARCHETYPES = new Set([
   "diversified_commodity_trader",
   "cyclical_trade_bellwether",
@@ -713,13 +807,13 @@ function buildPrompt(h, detScores) {
   const isMSFT = h.archetype === "ai_infra_quality_compounder";
   const isLHX = h.archetype === "defense_prime_backlog_compounder";
   const isTMO = h.archetype === "life_sciences_quality_compounder";
-  const isNOW = h.archetype === "ai_workflow_quality_compounder";  // ← V7.6
   const isMA = h.archetype === "payments_network_quality_compounder";   // ← v8.3.0
   const isISRG = h.archetype === "surgical_robotics_moat_compounder";   // ← v8.3.0
   const isMLM = h.archetype === "reserve_moat_infrastructure_compounder";  // ← v8.5.0
   const isUBER = h.archetype === "marketplace_demand_aggregator";          // ← v8.6.0
   const isCVX = h.archetype === "integrated_major_capital_returner";       // ← v8.7.0
   const isNVDA = h.archetype === "ai_compute_platform_cycle_leader";       // ← v8.8.0
+  const isJPM = h.archetype === "fortress_franchise_capital_compounder";   // ← v8.9.0
 
   const curveStr = macro.spread_2s10s != null
     ? `${macro.spread_2s10s >= 0 ? "+" : ""}${macro.spread_2s10s}bps`
@@ -1027,68 +1121,6 @@ function buildPrompt(h, detScores) {
     const r90 = md.fundamentals.eps_revisions_90d_pct;
     const dir = r90 == null ? "" : r90 > 1 ? " (UPWARD)" : r90 < -1 ? " (DOWNWARD)" : " (STABLE)";
     tmoEpsRevLine = `EPS revisions: 30d ${r30 != null ? (r30 >= 0 ? "+" : "") + r30.toFixed(1) + "%" : "—"} | 90d ${r90 != null ? (r90 >= 0 ? "+" : "") + r90.toFixed(1) + "%" : "—"}${dir}`;
-  }
-
-  // ── V7.6: NOW-specific data lines ────────────────────────────────────────
-  let nowDrawdownLine = null;
-  if (isNOW && md.price?.current && md.price?.week52_high) {
-    const dd = ((md.price.current - md.price.week52_high) / md.price.week52_high) * 100;
-    const ddMag = Math.abs(dd);
-    const zone = ddMag > 25 ? "EXTREME (rare conviction buy)" : ddMag > 20 ? "DEEP (high-conviction setup)" : ddMag > 15 ? "MEANINGFUL (compounder buy interest)" : ddMag > 12 ? "SETUP territory" : ddMag > 8 ? "MILD" : ddMag < 2 ? "AT/NEAR HIGHS (normal compounder)" : "MODEST";
-    nowDrawdownLine = `NOW drawdown from 52w high: ${dd.toFixed(1)}% (${zone}) — primary tactical signal for AI workflow compounder`;
-  }
-  let nowCohortValuationLine = null;
-  if (isNOW && md.cohort_valuation) {
-    const cv = md.cohort_valuation;
-    const prem = cv.premium_pct;
-    const regime = prem == null ? "" : prem < -8 ? " — DISCOUNT TO COHORT (BUY)" : prem < 0 ? " — BELOW COHORT" : prem <= 20 ? " — DESERVED QUALITY PREMIUM" : " — RICH (TRIM — rare)";
-    nowCohortValuationLine = `NOW P/E: ${cv.now_pe ?? "—"}x | CRM: ${cv.crm_pe ?? "—"}x | WDAY: ${cv.wday_pe ?? "—"}x | ADBE: ${cv.adbe_pe ?? "—"}x | Cohort avg: ${cv.cohort_avg_pe ?? "—"}x | Premium: ${prem != null ? (prem >= 0 ? "+" : "") + prem.toFixed(1) + "%" : "—"}${regime} (trailing — see your search for forward P/E + EV/Sales)`;
-  }
-  let nowCohortRelativeLine = null;
-  if (isNOW && md.cohort_relative) {
-    const cr = md.cohort_relative;
-    const rp = cr.rotation_pressure_pp;
-    const status = cr.rotation_pressure_active
-      ? (rp != null && rp < -10 ? "ACTIVE/STRONG (capital chasing higher-beta AI/SaaS — buy setup)" : "ACTIVE (mild buy setup)")
-      : (rp != null && rp > 5 ? "NOW LEADING COHORT (quality leadership)" : "INLINE");
-    nowCohortRelativeLine = `NOW 30d: ${cr.now_30d_return_pct != null ? (cr.now_30d_return_pct >= 0 ? "+" : "") + cr.now_30d_return_pct + "%" : "—"} | Cohort avg 30d: ${cr.cohort_avg_30d_return_pct != null ? (cr.cohort_avg_30d_return_pct >= 0 ? "+" : "") + cr.cohort_avg_30d_return_pct + "%" : "—"} | Rotation pressure: ${rp != null ? (rp >= 0 ? "+" : "") + rp.toFixed(1) + "pp" : "—"} (${status})`;
-  }
-  let nowFactorFlowLine = null;
-  if (isNOW && md.factor_flow?.igv_vs_spy_30d_pp != null) {
-    const i = md.factor_flow.igv_vs_spy_30d_pp;
-    const dir = i > 1 ? "SOFTWARE BID ACTIVE (NOW benefits)" : i < -1 ? "SOFTWARE UNDER PRESSURE" : "INLINE";
-    nowFactorFlowLine = `IGV vs SPY (30d): ${i >= 0 ? "+" : ""}${i.toFixed(1)}pp (${dir})`;
-  }
-  let nowRealRateLine = null;
-  if (isNOW && macro.fed_funds != null && macro.tips10y != null) {
-    const rr = +(macro.fed_funds - macro.tips10y).toFixed(2);
-    const regime = rr > 2 ? "RESTRICTIVE (long-duration HEADWIND)" : rr > 1 ? "TIGHT" : rr > 0.5 ? "NEUTRAL" : "ACCOMMODATIVE (TAILWIND)";
-    nowRealRateLine = `Real rate (Fed funds − TIPS 10Y): ${rr >= 0 ? "+" : ""}${rr}% (${regime}) — NOW long-duration cash-flow sensitivity`;
-  }
-  let nowDxyLine = null;
-  if (isNOW && macro.dxy != null) {
-    const dxy = macro.dxy;
-    const regime = dxy > 130 ? "VERY STRONG USD (FX HEADWIND)" : dxy > 125 ? "STRONG USD (HEADWIND)" : dxy > 120 ? "NORMAL" : dxy > 115 ? "MILD WEAKNESS (TAILWIND)" : "WEAK USD (TAILWIND)";
-    nowDxyLine = `DXY: ${dxy} (${regime}) — NOW ~30% non-US revenue`;
-  }
-  let nowFundamentalsLine = null;
-  if (isNOW && md.fundamentals && (md.fundamentals.crpo_growth_pct != null || md.fundamentals.subscription_revenue_growth_pct != null || md.fundamentals.operating_margin_pct != null || md.fundamentals.fcf_margin_pct != null || md.fundamentals.deals_1m_plus_yoy_pct != null || md.fundamentals.federal_growth_pct != null)) {
-    const f = md.fundamentals;
-    const cRpo = f.crpo_growth_pct != null ? `cRPO YoY: ${f.crpo_growth_pct.toFixed(1)}%` : null;
-    const sub = f.subscription_revenue_growth_pct != null ? `Sub rev YoY: ${f.subscription_revenue_growth_pct.toFixed(1)}%` : null;
-    const om = f.operating_margin_pct != null ? `Op margin: ${f.operating_margin_pct.toFixed(1)}%` : null;
-    const fcf = f.fcf_margin_pct != null ? `FCF margin: ${f.fcf_margin_pct.toFixed(1)}%` : null;
-    const deals = f.deals_1m_plus_yoy_pct != null ? `$1M+ deals YoY: ${f.deals_1m_plus_yoy_pct >= 0 ? "+" : ""}${f.deals_1m_plus_yoy_pct.toFixed(0)}%` : null;
-    const fed = f.federal_growth_pct != null ? `Federal YoY: ${f.federal_growth_pct >= 0 ? "+" : ""}${f.federal_growth_pct.toFixed(0)}%` : null;
-    const parts = [cRpo, sub, om, fcf, deals, fed].filter(Boolean);
-    if (parts.length > 0) nowFundamentalsLine = `NOW fundamentals: ${parts.join(" | ")}`;
-  }
-  let nowEpsRevLine = null;
-  if (isNOW && md.fundamentals && (md.fundamentals.eps_revisions_30d_pct != null || md.fundamentals.eps_revisions_90d_pct != null)) {
-    const r30 = md.fundamentals.eps_revisions_30d_pct;
-    const r90 = md.fundamentals.eps_revisions_90d_pct;
-    const dir = r90 == null ? "" : r90 > 1 ? " (UPWARD)" : r90 < -1 ? " (DOWNWARD)" : " (STABLE)";
-    nowEpsRevLine = `EPS revisions: 30d ${r30 != null ? (r30 >= 0 ? "+" : "") + r30.toFixed(1) + "%" : "—"} | 90d ${r90 != null ? (r90 >= 0 ? "+" : "") + r90.toFixed(1) + "%" : "—"}${dir}`;
   }
 
   // ── MA-specific data lines (v8.3.0) ────────────────────────────────────
@@ -1753,6 +1785,138 @@ function buildPrompt(h, detScores) {
     nvdaEpsRevLine = `EPS revisions: 30d ${r30 != null ? (r30 >= 0 ? "+" : "") + r30.toFixed(1) + "%" : "—"} | 90d ${r90 != null ? (r90 >= 0 ? "+" : "") + r90.toFixed(1) + "%" : "—"}${dir}${exec ? " — MODERATION regime: execution-driven, scored" : " — CYCLE-DRIVEN: the cycle talking, not scored"}`;
   }
 
+  // ── JPM-specific data lines (v8.9.0) ──────────────────────────────────
+  // Bands, thresholds and boundary handling are IDENTICAL to score-engine V8.8
+  // (resolveJPMRegime, resolveJPMImplied, resolveJPMPremium,
+  // resolveJPMPeerDislocation), fetch v4.22 and jpm-strategy.jsx v1 — keep all
+  // four in sync. The regime, the weights and the return-gate state are read
+  // off the deterministic result, so the model sees exactly what
+  // computeDeterministicScores() and blendScores() will apply.
+  const jpmBlk = isJPM && md.credit_regime && typeof md.credit_regime === "object" ? md.credit_regime : null;
+  const jpmOasBp = isJPM ? (jpmBlk?.hy_oas_bp ?? md.fundamentals?.hy_oas_bp ?? (macro.hy_oas != null ? Math.round(macro.hy_oas * 100) : null)) : null;
+  const jpmOasChg = isJPM ? (jpmBlk?.hy_oas_90d_change_bp ?? md.fundamentals?.hy_oas_90d_change_bp ?? null) : null;
+  const jpmEngineRegime = isJPM && typeof detScores?.regime === "string" ? detScores.regime : null;
+  const jpmRegKey = !isJPM ? null
+    : jpmEngineRegime ? (jpmEngineRegime.startsWith("stress") ? "stress" : jpmEngineRegime)
+    : jpmOasBp == null ? "base"
+    : (jpmOasBp > 450 || (jpmOasChg != null && jpmOasChg >= 100)) ? "stress"
+    : jpmOasBp < 300 ? "benign" : "normal";
+  const jpmTrigger = jpmEngineRegime && jpmEngineRegime.startsWith("stress_") ? jpmEngineRegime.slice(7)
+    : jpmRegKey === "stress" ? ((jpmOasBp > 450 && jpmOasChg != null && jpmOasChg >= 100) ? "both" : jpmOasBp > 450 ? "level" : "velocity") : null;
+  const jpmRegTag = !isJPM ? null
+    : jpmRegKey === "base" ? "BASE regime (HY OAS missing)"
+    : `${jpmRegKey.toUpperCase()} regime${jpmTrigger ? ` by ${jpmTrigger}` : ""} — HY OAS ${jpmOasBp}bp`;
+  let jpmRegimeLine = null;
+  if (isJPM) {
+    const wts = detScores?.weights ? `${Math.round(detScores.weights.t * 100)}/${Math.round(detScores.weights.p * 100)}/${Math.round(detScores.weights.s * 100)}` : (jpmRegKey === "benign" ? "25/40/35" : jpmRegKey === "stress" ? "15/30/55" : "20/35/45");
+    const bands = "bands: <300bp benign 25/40/35 · 300–450 normal 20/35/45 · >450bp OR ≥ +100bp over 90 days stress 15/30/55";
+    if (jpmRegKey === "base") {
+      jpmRegimeLine = `JPM CREDIT REGIME: HY OAS UNAVAILABLE → BASE triple ${wts} (engine V8.8) — source the ICE BofA US High Yield OAS (FRED BAMLH0A0HYM2) and its 90-day change and state the regime in your rationale; the weights stay base this run | ${bands}`;
+    } else {
+      const chgStr = jpmOasChg != null
+        ? `90d ago ${jpmBlk?.hy_oas_90d_ago_bp ?? "?"}bp${jpmBlk?.hy_oas_90d_ago_date ? ` (${jpmBlk.hy_oas_90d_ago_date})` : ""} → Δ ${jpmOasChg >= 0 ? "+" : ""}${jpmOasChg}bp`
+        : "90d change UNAVAILABLE — velocity leg missing (level only): source it and say whether it reaches +100bp";
+      const d5 = jpmBlk?.hy_oas_5d_change_bp;
+      const read = jpmRegKey === "stress"
+        ? "STRESS — every reported number is the cycle talking; strategic carries 55% and its TRIM side is gated (see the return gate)"
+        : jpmRegKey === "benign" ? "BENIGN — the prints carry the information; valuation is the ceiling"
+        : (jpmOasChg != null && jpmOasChg >= 80) ? `NORMAL by level — ⚠ within ${100 - jpmOasChg}bp of the VELOCITY trigger; say so` : "NORMAL";
+      jpmRegimeLine = `JPM CREDIT REGIME (composite-weight driver): ICE BofA US High Yield OAS ${jpmOasBp}bp${jpmBlk?.hy_oas_date ? ` (${jpmBlk.hy_oas_date}${jpmBlk.hy_oas_stale ? " — STALE" : ""})` : ""} | ${chgStr}${d5 != null ? ` | 5d Δ ${d5 >= 0 ? "+" : ""}${d5}bp` : ""} → ${read} → weights ${wts} (engine V8.8) | ${bands}`;
+    }
+  }
+  // ★ The flagship. Tangible book comes from SEC filings (fetch v4.22), never
+  // from the model — implied ROTCE is scored only on a VERIFIED book.
+  let jpmTbvLine = null;
+  if (isJPM) {
+    const tb = md.tangible_book && typeof md.tangible_book === "object" ? md.tangible_book : null;
+    const px = md.price?.current;
+    if (tb?.verified === true && tb.tbv_per_share > 0 && px > 0) {
+      const ptbv = tb.price_to_tbv ?? +(px / tb.tbv_per_share).toFixed(3);
+      const imp = coe => (ptbv * (coe - 5) + 5).toFixed(1);
+      const i10 = +(ptbv * 5 + 5).toFixed(2);
+      const zone = i10 <= 15 ? "STRONG BUY zone (≤15%)" : i10 <= 17 ? "BUY zone (at or below the 17% through-the-cycle target)" : i10 <= 18.5 ? "LEAN BUY zone (17–18.5%)" : "above 18.5% — FAIR, or RICH if it exceeds core TTM ROTCE";
+      jpmTbvLine = `JPM TANGIBLE BOOK (SEC EDGAR, reconciled to the reported figure): $${tb.tbv_per_share} per share @${tb.period_end} (${tb.form ?? "filing"}${tb.filed ? ` filed ${tb.filed}` : ""}, ${tb.age_days}d old) — VERIFIED → P/TBV ${ptbv.toFixed(2)}x → IMPLIED ROTCE ${imp(10)}% at COE 10% / g 5% (${imp(9)}% at COE 9 · ${imp(11)}% at COE 11) = ${zone} | buy line $${(2.4 * tb.tbv_per_share).toFixed(0)} (2.40x) · strong buy $${(2.0 * tb.tbv_per_share).toFixed(0)} (2.00x) · trim line = (core TTM ROTCE − 5) / 5 × tangible book — core TTM ROTCE is YOURS to source: the engine cannot read RICH without it, so the trim read of this lens is yours`;
+    } else {
+      const why = !tb || tb.source == null ? `no SEC read (${tb?.reason ?? "EDGAR unavailable"})`
+        : tb.source !== "pipeline_edgar" ? "the filing arithmetic did not reconcile to the reported figure"
+        : tb.stale ? `period end ${tb.period_end} is ${tb.age_days}d old — a print has been missed`
+        : "price or P/TBV outside the plausibility band";
+      jpmTbvLine = `JPM TANGIBLE BOOK: ⚠ NOT VERIFIED in the engine's data (${why}) — the RETURN GATE FAILS THE BUY SIDE CLOSED this run. Source the reported tangible book value per share, its period end and its components (common equity, goodwill, other intangibles ex-MSRs, related deferred tax liabilities, period-end shares) from the latest earnings release or 10-Q / 10-K, and state P/TBV and the implied ROTCE in your strategic rationale — the floor holds this run regardless`;
+    }
+  }
+  // ★ Return-gate state comes from the deterministic result so the model sees
+  // exactly what blendScores() will do. It rides the cycle_gate_* flags.
+  let jpmGateLine = null;
+  if (isJPM) {
+    const side = detScores?.strategic?.cycle_gate_active === true ? detScores.strategic.cycle_gate_side : null;
+    const st = side === "no_buy"
+      ? `⛔ RETURN GATE ACTIVE (no_buy) — the tangible book is unverified, stale or missing, so your strategic score will be FLOORED AT 0 after blending; do not score a strategic BUY. The model does not buy a multiple of a book it cannot verify`
+      : side === "no_trim"
+      ? `⛔ RETURN GATE ACTIVE (no_trim) — STRESS regime with the franchise intact: your strategic score will be CAPPED AT 0 after blending; do not score a strategic TRIM. A provisioning quarter or a flight-to-quality premium is not a reason to sell. The engine cannot see the two releases — the franchise IMPAIRED (CET1 buffer under 100bp over JPMorgan's stated requirement, or core TTM ROTCE under 10%), or a verified implied ROTCE ABOVE core TTM ROTCE. If you establish either, SAY SO in the strategic rationale; the cap holds this run regardless`
+      : side === "neutral"
+      ? `⛔ RETURN GATE ACTIVE (neutral) — an unverified tangible book AND a STRESS regime: your strategic score will be PINNED AT 0 after blending, in either direction`
+      : jpmRegKey === "stress" ? "return gate clear — STRESS, but the trim side is released (the franchise is impaired, or the price verifiably discounts more than the franchise earns): a strategic trim may stand"
+      : `return gate clear — tangible book verified; the trim side binds only in a STRESS regime [${jpmRegTag}]`;
+    jpmGateLine = `JPM return gate: ${st}`;
+  }
+  let jpmDrawdownLine = null;
+  if (isJPM && md.price?.current && md.price?.week52_high) {
+    const dd = ((md.price.current - md.price.week52_high) / md.price.week52_high) * 100;
+    const ddMag = Math.abs(dd);
+    const zone = ddMag > 30 ? "EXTREME (max tactical conviction IF both canaries hold)" : ddMag > 20 ? "DEEP (high-conviction setup)" : ddMag > 12 ? "SETUP territory" : ddMag > 6 ? "MILD" : ddMag < 3 ? "AT/NEAR HIGHS" : "MODEST";
+    jpmDrawdownLine = `JPM drawdown from 52w high: ${dd.toFixed(1)}% (${zone}) [${jpmRegTag}] — beta ~1.03 ladder (setup >12%, strong >20%, extreme >30%). A sector-wide drawdown with JPM in line with its peers is BETA; the signature setup is the peer-median dislocation below`;
+  }
+  // ★ Reported trailing P/E is printed above in the generic block — this line
+  // says why it must not be read.
+  let jpmPeLine = null;
+  if (isJPM && md.valuation?.trailingPE) {
+    jpmPeLine = `JPM reported trailing P/E ${md.valuation.trailingPE}x: ⚠ NOT A SIGNAL — reported EPS carries SIGNIFICANT ITEMS in both directions (a $4.6B Visa gain in Q2 2026; $658M of securities losses in Q3 2026). Report reported TTM EPS, net significant items TTM per share and the CORE trailing P/E — context only; the flagship is the implied ROTCE above`;
+  }
+  // Premium to the peer-median P/TBV — emitted by fetch only when ≥ 3 peers
+  // reconcile. The ZONE is conditioned on the ROTCE lead and the regime.
+  let jpmPeerValuationLine = null;
+  if (isJPM && md.cohort_valuation) {
+    const cv = md.cohort_valuation;
+    const x = v => (v != null ? `${v.toFixed(2)}x` : "—");
+    const prem = cv.premium_to_peer_median_pct;
+    if (cv.peer_median_p_tbv != null && prem != null) {
+      const read = prem > 50
+        ? (jpmRegKey === "stress" ? "stretched IN STRESS = FLIGHT TO QUALITY, not richness — scored ZERO" : "STRETCHED — small trim bias (secondary; the engine scores +5). Check WHY it is wide: a premium that widened because the peers fell further is the flight-to-quality pattern and argues AGAINST a relative-value buy, not for a sale of the franchise")
+        : prem < 25 ? "COMPRESSED — a buy bias ONLY with the ROTCE lead intact (JPM core ROTCE − peer-median ROTCE ≥ 3pp). The peers' ROTCE is YOURS to source; the engine cannot confirm the lead, so it does NOT score this"
+        : "NORMAL";
+      jpmPeerValuationLine = `JPM P/TBV: ${x(cv.jpm_p_tbv)} | BAC ${x(cv.bac_p_tbv)} | WFC ${x(cv.wfc_p_tbv)} | C ${x(cv.c_p_tbv)} | GS ${x(cv.gs_p_tbv)} | MS ${x(cv.ms_p_tbv)} | ${cv.peers_available}-peer MEDIAN ${x(cv.peer_median_p_tbv)} → premium ${prem >= 0 ? "+" : ""}${prem}% (v1 bands: <25% compressed · >50% stretched) — ${read}. All six on tangible book from SEC filings`;
+    } else {
+      jpmPeerValuationLine = `JPM peer-median P/TBV: UNAVAILABLE (${cv.peers_available ?? 0}/5 peers usable — the median needs 3${cv.jpm_p_tbv == null ? "; JPM's own tangible book unverified" : ""}) — if you source the peers' reported tangible book per share, state the premium and treat it as secondary`;
+    }
+  }
+  // ★ The signature tactical setup. Thresholds MUST match fetch v4.22's
+  // peer_dislocation_active / _strong and the engine's −1.5 / −2.0.
+  let jpmPeerRelativeLine = null;
+  if (isJPM && md.cohort_relative) {
+    const cr = md.cohort_relative;
+    const p = v => (v != null ? (v >= 0 ? "+" : "") + v + "%" : "—");
+    const pp = v => (v != null ? (v >= 0 ? "+" : "") + v + "pp" : "—");
+    const z = cr.peer_spread_z;
+    let status;
+    if (cr.peer_spread_30d_pp == null) status = `NO READ (${cr.peers_available ?? 0}/5 peers — the median needs 3)`;
+    else if (z != null) status = z <= -2.0 ? "PEER-MEDIAN DISLOCATION — STRONG (z ≤ −2.0): high-conviction buy setup UNLESS a JPMorgan-specific event explains it"
+      : z <= -1.5 ? "PEER-MEDIAN DISLOCATION ACTIVE (z ≤ −1.5): buy setup UNLESS a JPMorgan-specific event explains it"
+      : z >= 2 ? "JPM OUTRUNNING ITS OWN TREND (stretched)"
+      : "NO DISLOCATION — a sector move with JPM in line is beta, not a setup";
+    else if (cr.peer_spread_adj_pp != null) status = cr.peer_spread_adj_pp <= -5 ? "INDICATIVE dislocation (no trailing SD — drift from one-twelfth of the 1y spread; half weight)" : "no dislocation (indicative read — no trailing SD)";
+    else status = "raw spread only — NOT a signal (the spread drifts positive by construction)";
+    const stats = cr.peer_spread_mean_1y_pp != null && cr.peer_spread_sd_1y_pp != null
+      ? ` | own trailing mean ${pp(cr.peer_spread_mean_1y_pp)}, SD ${cr.peer_spread_sd_1y_pp}pp (${cr.peer_spread_obs} rolling obs) → drift-adjusted ${pp(cr.peer_spread_adj_pp)} = z ${z ?? "—"}`
+      : cr.peer_spread_adj_pp != null ? ` | drift-adjusted ${pp(cr.peer_spread_adj_pp)}` : "";
+    jpmPeerRelativeLine = `JPM 30d: ${p(cr.jpm_30d_return_pct)} | BAC ${p(cr.bac_30d_return_pct)} | WFC ${p(cr.wfc_30d_return_pct)} | C ${p(cr.c_30d_return_pct)} | GS ${p(cr.gs_30d_return_pct)} | MS ${p(cr.ms_30d_return_pct)} | ${cr.peers_available ?? 0}-peer MEDIAN ${p(cr.peer_median_30d_return_pct)} | Spread: ${pp(cr.peer_spread_30d_pp)}${stats} (${status}) | 1y: JPM ${p(cr.jpm_1y_return_pct)} vs peer median ${p(cr.peer_median_1y_return_pct)} — "30d" is 30 sessions`;
+  }
+  let jpmFactorFlowLine = null;
+  if (isJPM && md.factor_flow?.kbwb_vs_spy_30d_pp != null) {
+    const k = md.factor_flow.kbwb_vs_spy_30d_pp;
+    const dir = k > 2 ? "BANK BID ACTIVE (JPM tailwind)" : k < -2 ? "ROTATION OUT OF BANKS (factor pressure)" : "INLINE";
+    jpmFactorFlowLine = `KBWB vs SPY (30d): ${k >= 0 ? "+" : ""}${k.toFixed(1)}pp (${dir}) — the bank FACTOR, context only; the dislocation benchmark is the peer median, never this index`;
+  }
+
   const dataLines = [
     `Symbol: ${h.symbol} (${h.name}) — ${h.sector}`,
     md.price?.current ? `Price: $${md.price.current} | Change: ${md.price.change_pct}%` : null,
@@ -1768,13 +1932,13 @@ function buildPrompt(h, detScores) {
     msftDrawdownLine, msftCohortValuationLine, msftCohortRelativeLine, msftFactorFlowLine, msftDxyLine, msftFundamentalsLine, msftEpsRevLine,
     lhxDrawdownLine, lhxCohortValuationLine, lhxCohortRelativeLine, lhxFactorFlowLine, lhxFundamentalsLine, lhxEpsRevLine,
     tmoDrawdownLine, tmoPeerValuationLine, tmoPeerRelativeLine, tmoBiotechLine, tmoTacticalExtrasLine, tmoFactorFlowLine, tmoDxyLine, tmoFundamentalsLine, tmoEpsRevLine,
-    nowDrawdownLine, nowCohortValuationLine, nowCohortRelativeLine, nowFactorFlowLine, nowRealRateLine, nowDxyLine, nowFundamentalsLine, nowEpsRevLine,   // ← V7.6
     maDrawdownLine, maTwinValuationLine, maTwinRelativeLine, maDuopolyRelativeLine, maFactorFlowLine, maDxyLine, maFundamentalsLine, maEpsRevLine,        // ← v8.3.0
     isrgDrawdownLine, isrgCohortValuationLine, isrgCohortRelativeLine, isrgFactorFlowLine, isrgFundamentalsLine, isrgEpsRevLine,                          // ← v8.3.0
     mlmDrawdownLine, mlmCohortValuationLine, mlmCohortRelativeLine, mlmTwinLine, mlmFactorFlowLine, mlmFundamentalsLine, mlmEpsRevLine,                   // ← v8.5.0
     uberDrawdownLine, uberGaapPeLine, uberCohortValuationLine, uberCohortRelativeLine, uberFactorFlowLine, uberShockLine, uberConfigLine, uberFundamentalsLine, uberEpsRevLine,  // ← v8.6.0
     cvxOilRegimeLine, cvxNormLine, cvxGateLine, cvxDrawdownLine, cvxGaapPeLine, cvxTwinValuationLine, cvxCohortRelativeLine, cvxFactorFlowLine, cvxAirPocketLine, cvxStatusLine, cvxFundamentalsLine, cvxEpsRevLine,  // ← v8.7.0
     nvdaCycleRegimeLine, nvdaCoverageLine, nvdaGateLine, nvdaDrawdownLine, nvdaGaapPeLine, nvdaTwinValuationLine, nvdaCohortRelativeLine, nvdaFactorFlowLine, nvdaAirPocketLine, nvdaCanaryLine, nvdaStatusLine, nvdaFundamentalsLine, nvdaEpsRevLine,  // ← v8.8.0
+    jpmRegimeLine, jpmTbvLine, jpmGateLine, jpmDrawdownLine, jpmPeLine, jpmPeerValuationLine, jpmPeerRelativeLine, jpmFactorFlowLine,  // ← v8.9.0
     macro.vix ? `VIX: ${macro.vix}` : null,
     macro.us10y ? `10Y: ${macro.us10y}% | 2Y: ${macro.us2y}%${curveStr ? ` | 2s10s curve: ${curveStr}` : ""}` : null,
     macro.tips10y ? `TIPS 10Y (real): ${macro.tips10y}%${realRate != null ? ` | Fed Funds real rate: ${realRate}%` : ""}` : null,
@@ -2012,49 +2176,6 @@ TRIM BIAS: Cycle moving toward peak (expansion→peak), organic growth at peak (
 YOUR VALUE-ADD: Forward P/E + PE-vs-5Y, bioprocessing cycle phase (engine null — TMO earnings + DHR/Sartorius/Repligen triangulation), organic growth trajectory off trough (engine null — latest quarter print), peer commentary, op/FCF margin + EPS revs (engine null), China direction + NIH outlook, PPD competitive position, Wave 4 activation status, GLP-1 disruption to diagnostics/lab volumes, catalysts (earnings, peer reads, M&A, regulatory, China policy).
 
 MOST DAYS NEUTRAL — BUT CURRENT DRAWDOWN TILTS BUY: ±5 roughly 75% of days under normal conditions. CURRENT context (~15-25% drawdown + bioprocessing trough) = high-conviction buy SETUP zone — expect scores tilted negative (buy) until cycle confirmation drives multiple expansion.
-` : "";
-
-  const nowGuidance = isNOW ? `
-CRITICAL — NOW-SPECIFIC SCORING GUIDANCE (V1):
-NOW is ServiceNow — AI workflow quality compounder. HYBRID archetype: LIN/MSFT-like quality compounder + ASML-like secular agentic-AI workflow cycle + SPY-like long-duration rate sensitivity. Best-in-class non-GAAP operating margins (~30%), gross margins ~80%+, FCF margin ~32%, durable 20%+ subscription revenue growth. Now Assist Pro Plus SKU monetizes GenAI across IT/HR/Customer workflows; AI Agent Studio platforms the next wave of agentic automation. Tuned for premium-SaaS multiple math — lives at forward PE 55-65x, EV/Sales 14-17x as the normal compounder zone.
-
-V1 ENGINE COVERAGE — DO NOT DOUBLE-COUNT THESE:
-• RSI tightened bands (40/65 — compounder, not single-stock generic)
-• Drawdown-from-52w-high primary tactical (>12% setup, >20% strong, >25% rare conviction)
-• Cohort rotation pressure vs CRM/WDAY/ADBE avg 30d (NOW lagging by >5pp = capital chasing higher-beta AI/SaaS = BUY setup, not warning)
-• IGV (software ETF) factor flow vs SPY (>1pp/30d = software bid active = positional positive)
-• Compounder MA + 52w (no penalty at golden cross or near highs)
-• Cohort P/E premium vs CRM/WDAY/ADBE (TRAILING P/E via Finnhub free tier)
-• Real rate overlay (Fed funds − TIPS 10Y) — long-duration cash-flow sensitivity (>2% restrictive = headwind, <0.5% accommodative = tailwind)
-• DXY overlay (~30% non-US revenue)
-• Composite weights regime-conditional on real rate (fed funds − 10Y TIPS), engine V8.1: <0.5% accommodative 25/40/35 · 0.5–2% neutral 20/35/45 · >2% restrictive 15/30/55
-
-IMPORTANT — TRAILING vs FORWARD P/E AND EV/SALES:
-Engine uses TRAILING P/E. YOUR primary valuation contribution is FORWARD P/E, EV/Sales, forward PEG, and own-history percentiles (PE % of 3Y/5Y avg). Premium SaaS multiple math:
-• Forward PE: <50x exceptional buy (rare), 55-65x fair compounder zone, >70x stretched
-• EV/Sales: <12x deep value (rare), 14-17x fair compounder zone, >19x stretched
-• Forward PEG: <1.5 exceptional, 1.5-2.5 fair, >3.5 stretched
-• PE < 80% of 3Y avg = own-history buy zone
-• PE > 110% of 3Y avg = own-history trim zone
-If forward PE tells a different story than trailing (engine sees the trailing — you see the forward + own-history), call it out clearly.
-
-WHAT DRIVES NOW:
-1. cRPO GROWTH (THE operational metric — equivalent to Azure CC for MSFT, ASU util for LIN, B/B for LHX). Current Remaining Performance Obligations YoY is THE leading indicator of subscription cohort health. Acceleration = thesis intact; deceleration to <18% = thesis air-pocket. Search for latest earnings disclosure.
-2. AGENTIC AI COMMERCIALIZATION PHASE: Categorical (early_commercialization / mid_commercialization / saturation). Now Assist Pro Plus revenue contribution, AI Agent Studio adoption, $1M+ deals YoY growth, federal contract wins. Early phase = thesis still pricing in (buy bias). Saturation = thesis fully priced (trim bias).
-3. COHORT ROTATION DYNAMIC: When engine flags rotation_pressure_active = TRUE (capital rotating NOW → higher-beta AI/SaaS names), historically a BUY setup, not a warning. Quality workflow-automation franchise catches the rotation back. Don't fight engine; reinforce buy bias.
-4. REAL RATE SENSITIVITY (SPY-style overlay): NOW is a long-duration cash flow story. Real rate >2% = multiple compression headwind. Falling real rates / Fed pivot = multiple expansion tailwind. Engine scores the regime.
-5. FEDERAL CONTRACTS: ServiceNow has built a meaningful federal vertical (FedRAMP High, DoD, civilian). Federal YoY growth + major contract announcements = structural positional tailwind. Government shutdown risk = transient headwind.
-6. EPS REVISIONS: 30d/60d/90d trend is cleanest positional factor.
-
-DO NOT PENALIZE: 52w proximity, RSI 50-65 (low-vol compounder), trailing P/E 55-70x (NORMAL premium SaaS — not "expensive"), P/B (high due to capitalized R&D / acquired tech goodwill — uninformative for SaaS), cohort premium 0-20% (NOW carries a deserved quality premium over CRM/WDAY/ADBE), EV/Sales 14-17x (fair compounder zone).
-
-BUY BIAS (in addition to engine signals): cRPO re-acceleration off a low (you flag), Now Assist Pro Plus attach-rate or ASP inflection (you flag — engine null), AI Agent Studio enterprise win at scale (single multi-hundred-million deal = multi-day move), major federal contract win (CACI / Booz Allen-style displacement, DoD enterprise rollout), forward PE compressing toward 50x with cRPO intact, real rate falling toward 0.5% (multiple expansion tailwind), cohort discount to CRM/WDAY/ADBE (rare — engine flags), drawdown >12% on macro noise + cohort rotation active.
-
-TRIM BIAS: cRPO decel to <18% with no catalyst, Now Assist Pro Plus monetization stalling (slow ASP growth despite seat expansion), AI cycle hitting saturation phase, forward PE >70x with cohort premium >20% AND cRPO decelerating simultaneously, real rate >2% sustained (multiple compression headwind), major federal contract loss, op margin compression with AI-cost root cause that doesn't show absorption.
-
-YOUR VALUE-ADD: Forward PE + own-history PE percentile + EV/Sales (engine trailing only), cRPO YoY trajectory (engine null — earnings call), Now Assist Pro Plus revenue/ASP/attach-rate (engine null), AI Agent Studio adoption pace, $1M+ deals YoY (engine null — earnings disclosure), federal contract pipeline + wins, EPS revisions (engine null), AI commercialization phase reading, op + FCF margin trend (signals AI-cost absorption — engine null), Fed/real-rate trajectory interpretation, GenAI competitive landscape (CRM Agentforce, MSFT Copilot Studio displacement risk), CEO commentary at Knowledge / FY guidance.
-
-MOST DAYS NEUTRAL: ±5 roughly 80% of days. Meaningful scores on cohort rotation extremes (engine flags), drawdown setups (engine flags), cRPO inflection (you flag), agentic-AI commercialization milestones (you flag), real-rate regime shifts (engine flags + you interpret), AI cycle phase pivots (you flag).
 ` : "";
 
   const maGuidance = isMA ? `
@@ -2345,6 +2466,60 @@ YOUR VALUE-ADD: the capex coverage refresh (any big-four 10-Q newer than the MAR
 MOST DAYS NEUTRAL: most days the stock is doing nothing remarkable and most signals should sit near zero — scores beyond ±20 on a normal day mean something is miscalibrated (beta ~2.1; NVDA moves 4–8% on other companies' earnings and that is noise unless the classification above says otherwise). Meaningful scores on AI-trade dislocations (engine flags), classified air pockets (you classify), canary changes (you flag), coverage prints (you compute), capex-guide changes (you flag), earnings-window resets (you flag).
 ` : "";
 
+  const jpmGuidance = isJPM ? `
+CRITICAL — JPM-SPECIFIC SCORING GUIDANCE (V1):
+
+IDENTITY — READ THIS FIRST. JPM is JPMORGAN CHASE & CO. (NYSE: JPM, CIK 19617, 270 Park Avenue, New York) — the bank holding company: Consumer & Community Banking (Chase), the Commercial & Investment Bank, Asset & Wealth Management and Corporate. You are scoring ITS COMMON STOCK. ★ THE SELL-SIDE NAME TRAP (guardrail 7): "JPMorgan" is also the name on the most-quoted research desk in the world. A headline of the form "JPMorgan raises its target on X", "JPMorgan strategists say…", "JPMorgan sees oil at…", a J.P. Morgan Asset Management fund story, or anything about the J.P. Morgan Healthcare Conference (January 11–14, 2027) is about X, the market, a fund or an event — it is NOT news about JPM the stock. NEVER cite one as a JPM catalyst, risk or rationale, in either direction. It is NOT Morgan Stanley (a separate company and one of the five peers). It is not a preferred share, a depositary note or a JPMorgan-branded ETF. JPM replaced NOW (ServiceNow) in this slot in December 2026 — no logic transfers from the software slot.
+
+JPM is a FORTRESS FRANCHISE — the largest US deposit base, card and payments, a leading investment bank and markets business, wealth management — whose real product is RETURN ON TANGIBLE COMMON EQUITY: a 17% through-the-cycle target, 20% in Q3 2026 (21% excluding significant items), 20% for full-year 2025. Three structural attributes at once: (1) that franchise and the capital it throws off (about $30B of stated excess capital, a $50B repurchase authorization); (2) a CREDIT CYCLE that sets the level of every reported number — provisions, marks, the curve, the multiple the whole sector trades on; (3) reporting optics that mislead in both directions — significant items in reported EPS, Markets funding inside total NII, capital ratios that fall when the bank is growing. It is the book's first balance-sheet financial: the credit leg to the AI-capex tail risk the technology holdings carry, and it overlaps MA on consumer card spend.
+
+THE ARCHITECTURAL RULE FOR THIS NAME — INTERNALIZE IT BEFORE SCORING:
+A bank is valued on WHAT RETURN THE PRICE DISCOUNTS, not on a multiple of an earnings number. Justified P/TBV = (ROTCE − g) / (COE − g); at a 10% cost of equity and 5% growth, IMPLIED ROTCE = P/TBV × 5 + 5 (2.00x ⇔ 15%, 2.40x ⇔ 17%, 3.20x ⇔ 21%). The question every day is whether the franchise earns more than the price implies. Tangible book comes from SEC filings via the pipeline — the MARKET DATA line states it and whether it is VERIFIED — and the lens is scored ONLY on a verified book. Trailing P/E, total NII and sector capital headlines are the three numbers most likely to mislead you; none of them is scored.
+
+V8.8 ENGINE COVERAGE — DO NOT DOUBLE-COUNT THESE:
+• RSI bands 35/70, daily-move noise floor ±1.5% (beta ~1.03)
+• Drawdown-from-52w-high ladder (>12% setup −10 · >20% deep −18 · >30% extreme −24). A sector-wide drawdown with JPM in line with its peers is BETA — it scores, but it is not the signature setup
+• ★ PEER-MEDIAN DISLOCATION — the signature tactical setup. There is NO TWIN: the benchmark is the MEDIAN of BAC / WFC / C / GS / MS (null below three). JPM's spread to that median DRIFTS positive — it has out-returned the group for years — so a raw "lagging by Npp" rule is wrong here. The read is the 30-session spread less its own trailing mean, in trailing standard deviations: z ≤ −1.5 setup (−8) · z ≤ −2.0 strong (−12) · z ≥ +2 stretched (+4); without a trailing SD it degrades to an indicative half-weight read; with no drift at all the raw spread is not scored. It is a setup ONLY absent a JPMorgan-specific event — establishing that is YOURS
+• HEADLINE MOVES — a session of −3% or worse. The engine cannot read the news, so it scores every such day lightly (−2). CLASSIFICATION is YOURS (see WHAT DRIVES JPM, 8) — express it in your tactical score
+• KBWB (Invesco KBW Bank ETF) factor flow vs SPY at ±2pp — the bank factor, context only
+• DAMPENED trend scoring — CVX-style MA map and a −30 floor on the 52w ladder: a trend break in a bank is usually the credit cycle or the curve moving, which may be information
+• Positional, WHEN SOURCED (they arrive null in the engine's data — these are yours to carry): the NII ex-Markets guide (raised −5 · cut +8); the JAWS through the investment-spend gate (positive −3 · negative with core ROTCE below 18.5% +8 · otherwise NOT penalized); the two CANARIES — card net charge-offs vs the full-year guide (intact −3 · degraded +6 · broken +16) and the CET1 buffer over JPMorgan's STATED requirement (≥150bp intact −2 · 100–150bp degraded +5 · <100bp broken +14); a CET1 decline classed as losses (+6); a reserve build classed as a specific credit (+6); net repurchase pace (accelerating −4 · paused with the buffer comfortable +3); EPS revisions ±3, except cuts driven by the expense guide
+• Strategic: IMPLIED ROTCE on the verified tangible book as the flagship (≤15% −30 · ≤17% −20 · ≤18.5% −8 · above the core ROTCE the franchise earns +15, or +25 beyond 2pp). ★ Core ROTCE is not in the engine's data, so the engine can read strong buy / buy / lean buy / fair but NEVER RICH — the trim read of the flagship lens is YOURS. Secondary: the P/TBV premium to the peer median (compressed with the ROTCE lead intact −8 · stretched outside stress +5 · stretched in stress zero); forward P/E as context; JPMorgan's own quantified capital requirement ±3; net share count
+• ⛔ RETURN GATE — two-sided, enforced on the BLENDED strategic score in blendScores(). BUY SIDE: floored at 0 while the tangible book is unverified, stale or missing — it FAILS CLOSED. TRIM SIDE: capped at 0 in a STRESS regime while the franchise is intact (CET1 buffer ≥ 100bp and core ROTCE ≥ 10%, or unknown) and the price is not VERIFIABLY discounting more than the franchise earns. Both at once pins it at 0. The MARKET DATA "JPM return gate" line states the live state
+• Composite weights regime-conditional on the CREDIT CYCLE — ICE BofA US High Yield OAS, engine V8.8: benign (<300bp) 25/40/35 · normal (300–450bp) 20/35/45 · stress (>450bp OR a widening of ≥100bp over 90 days) 15/30/55 · driver missing 20/35/45. The velocity leg matters: a normal level arrived at fast is stress
+
+SEVEN CALIBRATION GUARDRAILS — ALL LOAD-BEARING. GET THESE WRONG AND THE SIGNAL IS NOISE:
+1. SIGNIFICANT ITEMS + THE CALENDAR TRAP. Reported EPS carries one-offs in both directions: Q2 2026's $7.70 included a $4.6B Visa gain (core $6.14); Q3 2026's $5.57 carried $658M of net investment securities losses (core $5.75, ROTCE 21% vs 20% reported); Q4 2025's $4.63 carried a $2.2B Apple Card reserve build. NEVER score the reported trailing P/E (about 12.7x on about $23.8 of reported TTM EPS). Report reported TTM EPS, net significant items TTM per share and CORE TTM EPS (about $23.1 → about 13.1x at the December 11 close) — and note that each print rolls an old quarter out of the TTM, so the trailing multiple moves on the calendar with no change in the business. Core figures only, and even those are context: the flagship is implied ROTCE.
+2. MARKETS-NII TRAP. Q3 2026 net interest income was $27.1B (+13%) — but excluding Markets it was $24.7B (+6%). Markets NII is the funding line of the trading business and nets against Markets non-interest revenue; a rise in it says nothing about the deposit franchise. NEVER score total NII. Score NII EXCLUDING MARKETS against its guide only: Q4 2026 about $25.5B; 2027 about $107B (first given October 13, held December 9).
+3. CAPITAL OPTICS. Standardized CET1 fell to 13.9% at September 30 from about 14.1–14.2% at June 30 because risk-weighted assets rose about $52B, mainly lending — that is DEPLOYMENT, not deterioration. Classify every CET1 move: organic_deployment / distribution / rule_change / losses — only LOSSES is deterioration. And SECTOR RELIEF IS NOT JPMORGAN RELIEF: the final Basel III and GSIB surcharge rules issued December 10, 2026 (effective January 1, 2028) lower aggregate requirements for the largest banks, but JPMorgan's own disclosures on the proposals pointed the other way (about +6% on required CET1 from the Basel re-proposal; a planning assumption of a 5.2% GSIB surcharge in 2028 against 4.5% today). JPMorgan has NOT yet published its requirement under the final rules. Until it does, score NOTHING from the capital headline; the buffer is measured against the requirement JPMorgan states — 11.5% today (4.5% + 2.5% stress capital buffer through September 30, 2027 + 4.5% GSIB), a buffer of about 240bp.
+4. INVESTMENT-SPEND ASYMMETRY. JPMorgan guides expense UP every year: 2026 adjusted expense about $108.6B; 2027 $116–117B, raised on December 9 from about $114B. Q3 revenue grew 8% against expense +12% (jaws −4pp); guided 2027 jaws are also negative. Spending while earning 20% on tangible equity is the franchise working as intended. Penalize negative jaws, a raised expense guide and the EPS cuts that follow ONLY when core TTM ROTCE has eroded below 18.5%. If you cannot establish core ROTCE, do not penalize — and say so.
+5. PRUDENCE IS NOT DETERIORATION. Q3's $2.7B provision was $2.2B of net charge-offs plus a $539M net reserve build. Classify every build: growth (loan growth) / macro_prudence (scenario weights, tightened standards — management said it was tightening certain lending standards) / specific_credit (a named exposure or cluster) / release. Only SPECIFIC_CREDIT is deterioration. Watch for named-loss clusters in private credit, non-bank financial and AI-infrastructure lending.
+6. SUCCESSION IS A FALSIFIER WATCH, NOT A SCORE INPUT. Jamie Dimon (70) plans at least three more years as CEO and then executive chairman; Doug Petno and Troy Rohrbaugh were named co-presidents on June 25, 2026; Bregje de Best succeeds Jeremy Barnum as CFO after first-quarter 2027 reporting (April 13, 2027), announced November 17, 2026. Do NOT trim on a succession headline. Trim only if franchise metrics weaken AFTER a handover.
+7. ★ SELL-SIDE NAME TRAP — A NEGATIVE CONSTRAINT. Before using ANY headline containing "JPMorgan" or "J.P. Morgan", ask: is the SUBJECT of this story JPMorgan Chase the company (its results, guidance, capital, credit, litigation, management, a deal it is party to as principal) — or is JPMorgan merely the SOURCE (an analyst rating or target on another company, a strategist's market call, a commodity or rates forecast, a survey, an index, a fund launch or flow, a conference)? If it is the source, the story is NOT JPM news: do not cite it in any rationale, bear_case, bull_case, catalyst or risk, and do not let it move any score. Ratings and targets ON JPM by OTHER firms (for example Wells Fargo's Mike Mayo trimming his JPM target to $385 from $390 on December 8) ARE about JPM — context, never decisive. If the only "JPMorgan" news on a day is of the source kind, there is no JPM news that day; say nothing about it rather than repeat it.
+
+WHAT DRIVES JPM:
+1. IMPLIED ROTCE ON THE VERIFIED TANGIBLE BOOK (THE strategic anchor). As of the December 11, 2026 close ($302.90): tangible book value per share $112.64 at September 30, 2026 (+7% YoY) → 2.69x → implied ROTCE about 18.4% at COE 10 (15.8% at COE 9; 21.1% at COE 11) — LEAN BUY, not buy. Buy line 2.40x ≈ $270; strong buy 2.00x ≈ $225; trim line at a 21% core ROTCE 3.20x ≈ $360. The August 12, 2026 record close of $365.18 was about 3.3x — more than the franchise earns; the model would have read that as rich. Use the MARKET DATA line for today's figures; these are the build-time anchors. Report core TTM ROTCE every run — it sets the trim line and only you have it.
+2. THE TWO CANARIES (THE operational metrics). CARD: net charge-off rate 2.91% in Q3 2026 against a full-year 2026 guide of about 3.2% — INTACT; Q1 and Q2 run seasonally high, so confirm a break over two quarters and against the 2027 guide once given. CET1 BUFFER: 13.9% against the 11.5% stated requirement = about 240bp — INTACT.
+3. NII EX-MARKETS AND THE JAWS. 2026 total NII about $106.2B (reported, not scored); Q4 2026 ex-Markets about $25.5B; 2027 ex-Markets about $107B. Guided 2027: NII ex-Markets about +5% against expense about +7% — negative jaws, read ONLY through guardrail 4. Deposit repricing is the thing most likely to break the NII guide: the Federal Reserve raised rates to 4.00–4.25% on December 9, 2026, the second hike in three meetings, and the 2s10s curve was about 16bp — higher short rates help asset-sensitive NII, a flat curve and yield-seeking deposits work the other way. Context for the deposit read, never a score on its own.
+4. CAPITAL DEPLOYMENT (THE catalyst). Net repurchases were $664M in Q3 2026 against $6.2B in Q2, with about $30B of stated excess capital and a $50B authorization effective July 1, 2026 — the buyback has slowed sharply; management's stated reasons are yours to establish. Resumption at scale is the positional catalyst; a pause with the CET1 buffer narrowing would be prudence, not a catalyst absent.
+5. EXECUTION. Q3 2026 (reported October 13, 2026): net income $15.3B, EPS $5.57 (core $15.8B / $5.75) against a consensus near $5.93; managed revenue $50.9B (+8%); expense $27.3B (+12%); Markets revenue +15% and investment banking fees +14% — REPORTED, NEVER EXTRAPOLATED: Markets and IB are the least persistent lines in the bank. Full-year 2025 excluding significant items: net income $57.5B, EPS $20.18, ROTCE 20%.
+6. THE PEER MEDIAN AND THE PREMIUM (secondary). At the December 11 close on September 30 tangible book: BAC 1.56x, WFC 1.70x, C 1.06x, GS 2.13x, MS 3.01x — median 1.70x, JPM premium about +58%, against about +39% a year earlier. The premium WIDENED in this drawdown because the peers fell further (23–31% below their highs against JPM's 17%) — the flight-to-quality pattern. On its own that argues AGAINST a relative-value buy; it is not a reason to sell the franchise either. Q3 2026 returns: WFC ROTCE 16.3%, C 11.5%, GS ROTE 20.5%, MS 22.6%; BAC — establish. The ROTCE lead is sensitive to which peers report; state it with the peer count.
+7. THE CREDIT REGIME. High-yield spreads were 376bp on December 10, 2026 against 270bp on August 25 — NORMAL by level, at or near the STRESS velocity trigger. The MARKET DATA line states the exact 90-day change and the regime in force. In STRESS, JPMorgan is the flight-to-quality bank and has historically been the acquirer of last resort — that is when the franchise gets cheap, and why the trim side is gated.
+8. HEADLINES — CLASSIFIED, NOT REFLEXIVELY SCORED. For every JPM move of 3% or more with no JPMorgan operating print, name the class: SECTOR_MACRO (rates, the curve, a sector de-rating, a peer's print) — a buy setup ONLY with both canaries unbroken; GUIDANCE (an NII or expense guide changed) — information, not oversold; CREDIT_EVENT (a named loss, a private-credit or counterparty failure) — size the exposure, never bought on sight; CYBER_LEGAL — verify first: on December 8, 2026 an unverified dark-web listing claimed customer records and JPMorgan said it had found no evidence of a breach, after a November 19 disclosure that attackers reached third-party marketing vendors; an UNVERIFIED claim is noise, a VERIFIED breach of customer data at scale is thesis-level; SELL_SIDE_NAME — not about JPM at all (guardrail 7). Precedent: December 9–10, 2026 — the expense guide was raised on the 9th and the stock fell 3.04% on the 10th with the KBW Nasdaq Bank Index down 3% the same day: guidance plus sector_macro, not a dislocation.
+9. INSIDERS AND STREET. Establish last-90-day insider transactions and whether they are plan-based before reading intent into them; never decisive. Consensus rating and targets on JPM are context.
+10. EARNINGS WINDOW DISCIPLINE: Q4 2026 is EXPECTED Thursday January 14, 2027 before the open — from third-party calendars, NOT confirmed by JPMorgan at build time: confirm the date against JPMorgan investor relations and say which you used. Within ±10 days of a report (from about January 4), HALVE the size of any tactical conviction and say so. Wells Fargo is expected the same day and Bank of America the next — peer prints move the median, so the dislocation read is unreliable in that week. After the print, in order: core EPS and ROTCE; net repurchases; NII ex-Markets against about $25.5B; JPMorgan's capital requirement under the final rules; the 2027 card charge-off guide. Investor Day is February 22, 2027.
+
+DO NOT PENALIZE OR REWARD: RSI 38-62, daily moves under 1.5%, the reported trailing P/E in either direction (guardrail 1), total NII in either direction (guardrail 2), a CET1 decline from loan growth (guardrail 3), a sector capital-relief headline (guardrail 3), a raised expense guide or negative jaws while core ROTCE holds above 18.5% (guardrail 4), a reserve build from growth or prudence (guardrail 5), a succession headline (guardrail 6), ANY JPMorgan research, fund or conference headline (guardrail 7), Markets or investment-banking strength as if it persists, a wide premium to peers in a stress regime, the dividend yield (an ordinary bank yield — reported, not scored).
+
+BUY BIAS (in addition to engine signals): implied ROTCE at or below 17% on a verified tangible book with both canaries intact; a peer-median dislocation (z ≤ −1.5) with no JPMorgan-specific event; a sector_macro headline move with both canaries unbroken; net repurchases resuming at scale with the CET1 buffer above 150bp; the NII ex-Markets guide raised; JPMorgan quantifying a LOWER requirement under the final capital rules; the P/TBV premium compressed below 25% with the ROTCE lead at 3pp or more; a stress regime with the franchise intact (the buyer-of-last-resort setup — the return gate already blocks the trim).
+
+TRIM BIAS: implied ROTCE above core TTM ROTCE on a verified tangible book (the price discounts more than the franchise earns — you must establish core ROTCE); the card canary degraded two quarters running or broken once; the CET1 buffer below 150bp and falling, or CET1 falling on LOSSES; core TTM ROTCE below 18.5% with negative jaws; specific_credit reserve builds two quarters running; an NII ex-Markets guide CUT on deposit repricing; JPMorgan quantifying a requirement under the final rules that eliminates the excess capital; a VERIFIED breach of customer data at scale. In a STRESS regime none of these moves the strategic layer above zero unless the franchise is impaired — the return gate holds it.
+
+YOUR VALUE-ADD: core TTM ROTCE (the trim line and both gate releases depend on it and the engine has none); the two canaries with their numbers and dates; NII ex-Markets against guide and the guide's direction; the jaws, actual and guided; the classification of every CET1 move and reserve build; net repurchases this quarter and last; JPMorgan's own figure under the final capital rules once published; the peers' latest ROTCE (the premium's zone depends on the lead); the class of any headline move; the confirmed earnings date; significant items by quarter. For every one of these give the number, its period and its source — a figure you cannot source is "not established", never an estimate.
+
+MOST DAYS NEUTRAL: most days the stock is doing nothing remarkable and most signals should sit near zero — scores beyond ±20 on a normal day mean something is miscalibrated (beta ~1.03; a bank moves 1–2% with rates and the sector and that is noise unless the classification above says otherwise). Meaningful scores on peer-median dislocations (engine flags), classified headline moves (you classify), canary changes (you flag), implied ROTCE crossing the buy line or the core-ROTCE line, guide changes to NII ex-Markets, and JPMorgan's own capital-rule quantification.
+` : "";
+
   const calibrationBlock = buildCalibrationBlock(h.symbol, CALIBRATION, md.price?.current);
   const temporalLine = buildTemporalLine(h.symbol, TEMPORAL_Z); // v8.2.0: own-history context (empty when ineligible)
   const confidence = computeConfidence(MARKET_DATA, h.symbol);
@@ -2357,7 +2532,7 @@ MOST DAYS NEUTRAL: most days the stock is doing nothing remarkable and most sign
   // v8.0: static (cacheable) blocks in system; dynamic data in the user message.
   const perTickerSystem = `HOLDING: ${h.symbol} (${h.name} — ${h.sector}) | Archetype: ${h.archetype}
 Composite weights: tactical ${Math.round(h.weights.t*100)}%, positional ${Math.round(h.weights.p*100)}%, strategic ${Math.round(h.weights.s*100)}%.
-${cyclicalWarning}${asmlGuidance}${amkbyGuidance}${kofGuidance}${glncyGuidance}${linGuidance}${msftGuidance}${lhxGuidance}${tmoGuidance}${nowGuidance}${maGuidance}${isrgGuidance}${mlmGuidance}${uberGuidance}${cvxGuidance}${nvdaGuidance}`;
+${cyclicalWarning}${asmlGuidance}${amkbyGuidance}${kofGuidance}${glncyGuidance}${linGuidance}${msftGuidance}${lhxGuidance}${tmoGuidance}${maGuidance}${isrgGuidance}${mlmGuidance}${uberGuidance}${cvxGuidance}${nvdaGuidance}${jpmGuidance}`;
 
   const user = `A deterministic engine has already scored the quantitative data:
   Tactical (quant): ${detScores.tactical.score} — ${detScores.tactical.notes.join(", ")}
@@ -2389,13 +2564,13 @@ function buildSearchPrompt(h) {
   const isMSFT = h.archetype === "ai_infra_quality_compounder";
   const isLHX = h.archetype === "defense_prime_backlog_compounder";
   const isTMO = h.archetype === "life_sciences_quality_compounder";
-  const isNOW = h.archetype === "ai_workflow_quality_compounder";       // ← V7.6
   const isMA = h.archetype === "payments_network_quality_compounder";   // ← v8.3.0
   const isISRG = h.archetype === "surgical_robotics_moat_compounder";   // ← v8.3.0
   const isMLM = h.archetype === "reserve_moat_infrastructure_compounder";  // ← v8.5.0
   const isUBER = h.archetype === "marketplace_demand_aggregator";          // ← v8.6.0
   const isCVX = h.archetype === "integrated_major_capital_returner";       // ← v8.7.0
   const isNVDA = h.archetype === "ai_compute_platform_cycle_leader";       // ← v8.8.0
+  const isJPM = h.archetype === "fortress_franchise_capital_compounder";   // ← v8.9.0
   const md = MARKET_DATA[h.symbol] || {};
 
   const cyclicalWarning = isCyclical ? `\nCRITICAL — CYCLICAL VALUATION: ${h.symbol} is a cyclical business. High trailing P/E means earnings are at TROUGH — this is a BUY signal, not a sell signal. Low P/E means peak earnings and cycle rollover risk. Do NOT penalize high trailing P/E for cyclicals.\n` : "";
@@ -2416,8 +2591,6 @@ function buildSearchPrompt(h) {
 
   const tmoGuidance = isTMO ? `\nCRITICAL — TMO SCORING (V1): Thermo Fisher Scientific, "ASML of life sciences" — picks-and-shovels supplier. HYBRID: LIN-like quality + ASML-like secular monopoly + cyclical end-market exposure (bioprocessing, biotech funding, China capex). Strategic dominates (45%) — cycle inflection thesis: bioprocessing destocking ending, biotech funding thawing, COVID comps lapped. Do NOT penalize 52w proximity, RSI 50-65, trailing P/E 22-30x, bioprocessing destocking by itself (late-trough setup), organic growth at 1% trough (cycle bottom). Composite weights regime-conditional on XBI 90d return, engine V8.1: >+10% thawing 25/40/35, ±10% neutral 20/35/45, <−10% frozen 15/30/55. PRIMARY SIGNALS: bioprocessing cycle phase (destocking/bottoming/early_recovery/expansion/peak), organic growth trajectory off the 1% Q1 2026 trough, peer triangulation DHR+Sartorius+Repligen, XBI 90d return (leads TMO bookings 2-3Q — >+10% thawing, <-10% frozen), biotech sympathy setup (TMO+XBI both down = collateral buy), drawdown from 52w high (>15% setup, >25% strong), DHR peer P/E + daily spread, QUAL vs SPY 30d (quality bid), forward PE vs 5Y avg. Engine has TRAILING P/E only; your forward P/E + PE-vs-5Y is critical. Search for: TMO forward P/E + PE-vs-5Y-history, current bioprocessing cycle phase (TMO + DHR + Sartorius + Repligen commentary triangulation), organic growth YoY (latest quarter print), op margin + FCF margin + EPS revisions (FactSet/Refinitiv), XBI 30d / 90d performance, China life sciences capex direction, NIH funding outlook, Wave 4 AI life sciences activation (AI biologics bioproduction, mass spec for AI research, lab automation), GLP-1 disruption to diagnostics narrative, PPD clinical research competitive position, dividend growth. CURRENT context: ~15-25% drawdown + organic growth trough = high-conviction buy SETUP zone. Most days = NEUTRAL but current setup tilts buy bias until cycle confirmation drives multiple expansion.\n` : "";
 
-  const nowGuidance = isNOW ? `\nCRITICAL — NOW SCORING (V1): ServiceNow, AI workflow quality compounder. HYBRID: LIN/MSFT-like quality compounder + ASML-like secular agentic-AI workflow cycle + SPY-like long-duration rate sensitivity. Best-in-class non-GAAP op margins (~30%), gross margins ~80%+, FCF margin ~32%, durable 20%+ subscription revenue growth. Now Assist Pro Plus + AI Agent Studio drive agentic-AI monetization. Premium SaaS multiple math: forward PE 55-65x and EV/Sales 14-17x are the NORMAL compounder zone — do NOT score those levels as expensive. Do NOT penalize 52w proximity, RSI 50-65, trailing P/E 55-70x, cohort premium 0-20% vs CRM/WDAY/ADBE (deserved quality premium), EV/Sales 14-17x. Composite weights regime-conditional on real rate (fed funds − 10Y TIPS), engine V8.1: <0.5% accommodative 25/40/35, 0.5–2% neutral 20/35/45, >2% restrictive 15/30/55. PRIMARY SIGNALS: cRPO YoY growth (THE operational metric — acceleration confirms thesis, decel <18% = thesis air-pocket), drawdown from 52w high (>12% setup, >20% strong, >25% rare conviction), cohort PE compression vs CRM/WDAY/ADBE, cohort rotation pressure (NOW lagging cohort >5pp/30d = capital chasing higher-beta AI/SaaS = BUY setup, not warning), IGV (software ETF) vs SPY 30d (>1pp = software bid active), real rate overlay (Fed funds − TIPS 10Y; >2% restrictive = headwind, <0.5% accommodative = tailwind for long-duration cash flows). Engine has TRAILING P/E only; your forward PE + EV/Sales + PE-vs-3Y/5Y own-history + forward PEG are critical. Search for: NOW forward PE + PE % of 3y/5y avg, EV/Sales current + 3y avg + 5y avg, forward PEG, latest cRPO YoY growth (from earnings call disclosure), subscription revenue YoY growth, Now Assist Pro Plus revenue contribution + attach rate + ASP (CEO commentary at earnings / Knowledge conference / FY guidance), AI Agent Studio adoption / enterprise wins, $1M+ deals YoY growth, federal contract growth (FedRAMP High wins, DoD enterprise rollouts, civilian agency contracts), op + FCF margin trend (signals AI-cost absorption), EPS revisions 30d/60d/90d (FactSet/Refinitiv), CRM / WDAY / ADBE forward PE (enterprise SaaS quality cohort average), real rate trajectory (Fed funds − TIPS 10Y), Fed pivot expectations, agentic AI commercialization phase (early / mid / saturation), GenAI competitive landscape (CRM Agentforce displacement risk, MSFT Copilot Studio overlap), dividend (NOW does not pay one — buyback discipline only). Most days = NEUTRAL. Meaningful scores: cohort rotation extremes, drawdown setups, cRPO inflection, agentic-AI monetization milestones, real-rate regime shifts, AI cycle phase pivots.\n` : "";
-
   const maGuidance = isMA ? `\nCRITICAL — MA SCORING (V1): MA is MASTERCARD (payments network — the twin comparison with Visa is INTENTIONAL; V is the duopoly twin and only comparator, and your analysis subject is always Mastercard). Payments-rails quality compounder: ~58-60% adjusted op margins, ~2.3%/yr share retirement, beta ~0.83, ~2/3 international revenue, VAS ~38% of revenue growing 20%+. Thesis: disruption narratives (stablecoins, interchange caps) recur, compress the multiple, volumes never notice, multiple re-rates — the narrative-vs-evidence gap is the alpha. Do NOT penalize 52w proximity, RSI 55-65, trailing P/E 30-36x (own-history norm), P/B (buybacks shrink book equity), twin premium 10-20% vs V (the deserved baseline), the 0.7% dividend. Composite weights regime-conditional on duopoly (MA+V) vs SPY 30d, engine V8.2: >+3pp fear_receding 25/40/35 · −5..+3 neutral 20/35/45 · <−5pp fear_regime 15/30/55. PRIMARY SIGNALS: cross-border volume growth (THE operational metric — >12% refutes disruption narrative, <6% is a REAL warning), twin P/E premium vs V (<5% compressed = buy, >25% rich), twin dislocation (MA lagging V >4pp/30d = buy setup absent MA-specific break), duopoly fear regime, disruption narrative-vs-evidence categoricals, interchange regulation status (passed = thesis break). Engine has TRAILING P/E only; your forward PE (<25x exceptional / 28-32x fair / >34x stretched) + PE % of 3y avg (~35.7x; <85% buy zone / >110% trim) + forward PEG (<1.4 exceptional / >2.5 stretched) are critical. Search for: MA forward P/E + PE vs 3y/5y/10y averages, latest cross-border volume growth + GDV + switched transactions (quarterly earnings), VAS net revenue growth + share of revenue, rebates/incentives vs gross revenue trend, adjusted op margin, share count YoY, stablecoin real-economy merchant adoption evidence (displacement vs pilots — BVNK integration, V-MA-Coinbase consortium, Multi-Token Network), interchange/network-fee legislation status (committee vs floor), Visa forward PE (twin comparator), EPS revisions 30d/90d, DXY direction (~2/3 international revenue). Most days = NEUTRAL. Meaningful scores: drawdown setups, twin dislocation extremes, fear-regime shifts, narrative-evidence gap extremes, regulation status changes, cross-border inflections.\n` : "";
 
   const isrgGuidance = isISRG ? `\nCRITICAL — ISRG SCORING (V1): ISRG is INTUITIVE SURGICAL (da Vinci surgical robotics — NOT Intuit the software company). Medtronic (Hugo), J&J (Ottava), Stryker, Boston Scientific mentions are CORRECT — named competitors/cohort in this archetype. Surgical-robotics moat compounder: ~60% share category king, ~11,400-system installed base, ~86% RECURRING revenue (razor-blade annuity), non-GAAP op margin ~37%, no dividend, beta ~1.7. Thesis: two-decade moat probed for the first time while the 2027 instrument-lifespan transition (five of six force-feedback instrument lives extended → I&A headwind, unquantified) compresses the multiple to its deepest own-history discount in years while procedures/placements/EPS beat. ABSOLUTE PE IS NEVER THE SIGNAL: 50-70x trailing is NORMAL for this franchise. Do NOT penalize trailing P/E 50-70x, 52w proximity, RSI 55-68, cohort premium 60-120% vs MDT/SYK/BSX (structural baseline), P/B ~9-10x, no dividend, competitor product launches per se (only procedure-share evidence matters). Composite weights regime-conditional on IHI vs SPY 30d, engine V8.2: >+1pp bid_active 25/40/35 · ±1pp neutral 20/35/45 · <−1pp bid_absent 15/30/55. EARNINGS WINDOW: Q2 report JULY 16, 2026 (consensus ~$2.48 / ~$2.81B) — within ±10 days of a report, HALVE tactical conviction and say so; post-print, score the print. PRIMARY SIGNALS: total procedure growth (THE operational metric — 2026 dV guide 13.5-15.5%; beating guide with Hugo in market = moat holding; <12% = erosion tripwire ONLY with competitor share evidence), cohort P/E premium (<60% unusual discount = buy, >150% stretched), fear rotation vs cohort (lagging >6pp on headlines = buy setup absent procedure evidence), moat_status (intact/probing/eroding/breached — probing is the EXPECTED state, score neutral), instrument_transition_status (unquantified_fear = current alpha / quantified_manageable = relief catalyst / quantified_material = thesis-level). Engine has TRAILING P/E only; your forward PE (<40x exceptional / 45-55x fair / >60x stretched) + PE % of 3y avg (~72x; <80% buy zone / >105% trim) + forward PEG (<2.0 exceptional / >3.5 stretched) are critical. Search for: ISRG forward P/E + PE vs 3y/5y/10y averages, latest total procedure growth vs guide, dV placements + dV5 mix, Ion procedure growth + installed base, recurring revenue % + I&A growth, installed base total/YoY, non-GAAP op margin, 2027 instrument transition quantification language (every earnings call), Hugo US procedure-share/installed-base evidence, Ottava rollout timeline, MDT/SYK/BSX forward PE (cohort), EPS revisions 30d/90d, elective-procedure macro trends. Most days = NEUTRAL. Meaningful scores: drawdown setups, fear-rotation extremes, procedure prints vs guide, transition quantification events, moat-evidence changes, earnings-window resets.\n` : "";
@@ -2431,6 +2604,8 @@ function buildSearchPrompt(h) {
 
   const nvdaGuidance = isNVDA ? `\nCRITICAL — NVDA SCORING (V1): NVDA is NVIDIA CORPORATION (Nasdaq: NVDA, CIK 1045810, Santa Clara) — the merchant accelerated-computing platform (GPUs, the Vera CPU, NVLink/Spectrum-X networking, CUDA, the full Vera Rubin rack); fiscal year ends late January, so Q3 FY27 = the quarter ended October 25, 2026. NOT the NVDA screen reader (NonVisual Desktop Access — an analysis mentioning accessibility software has the wrong subject); NOT its gaming business alone (Gaming/ProViz/Auto are "Edge Computing", ~7% of revenue; Data Center ~93%). AVGO is the TWIN (custom-ASIC alternative), AMD the merchant rival, TSM the sole foundry; CoreWeave/Nebius/OpenAI/xAI are customers NVIDIA holds stakes in. A 15th-holding ADD — no prior slot's logic transfers. A PLATFORM FRANCHISE (CUDA, 80–85% accelerator share, 75% gross margins, ~$235B buyback capacity) that is a CYCLICAL DRESSED AS A COMPOUNDER: every number sits on a capex cycle funded by four customers' cash flows and, since October 2026, their debt. ★ ARCHITECTURAL RULE: value NVDA against the CUSTOMERS' CAPACITY TO FUND THE CYCLE — the CAPEX COVERAGE RATIO (MSFT+GOOGL+AMZN+META TTM operating cash flow / TTM capex: ≥1.2 self-funded · 1.0–1.2 stretched · <1.0 debt-funded) — never against its own peak-cycle earnings; a three-company ratio that drops Amazon (TTM FCF −$42.4B) OVERSTATES it and is PARTIAL. SEVEN CALIBRATION GUARDRAILS, ALL LOAD-BEARING: (1) PEAK-MULTIPLE TRAP + GAAP CONTAMINATION — GAAP EPS carries equity-securities gains ($15.9B Q1 FY27, ~$5.7B Q2; ~11% of GAAP NI): NEVER score trailing GAAP P/E (~26.8x; clean ≈ 29–30x, context only) and NEVER score the 13–14x FY28 forward P/E on its own — compute forward PEG (FY2 P/E / FY2 growth %) and read it only through the cycle gate; do NOT invert (not in the cyclical set); non-GAAP includes SBC since Q1 FY27 — add nothing back twice. (2) CASH-CONVERSION NULL — Q2 FY27 OCF $24.1B on $59.7B NI (inventory $32B ahead of Rubin, DSO 60): single-quarter FCF is null during the ramp; TTM FCF (~$127B) and the DSO trend; two quarters of receivables outgrowing revenue IS a canary. (3) VENDOR-FINANCED DEMAND — the $100B OpenAI LOI was never signed (replaced Feb 27, 2026 by a $30B equity stake + 5 GW binding on Vera Rubin); financed revenue above 15% of the total is a strategic headwind; equity marks are never a positive. (4) CHINA IS AN OPTION — zero in every guide since Q1 FY27; H200 case-by-case licensed with a 25% tariff; revenue that appears is a small positive, enforcement/legal headlines (Megaspeed, Blackwell loophole) are notes. (5) ⛔ CYCLE-POSITION GATE — EXPANSION (guided sequential growth > +10%): the BLENDED strategic score is floored at 0 unless coverage ≥ 1.0 on a FULL read AND forward PEG ≤ 1.0 AND gross margin ≥ 70%; DIGESTION (< 0%): capped at 0 unless gross margin < 60% or PEG > 2.5 (franchise impaired). Fails closed on null or partial coverage. (6) CONCENTRATION + CUSTOM SILICON — Hyperscale 55% of Data Center; accelerator share 80–85% (from ~92% in 2023; Broadcom AI ~$56B FY26 → >$100B FY27, AMD 5–7%, TPU 6–8%, Trainium 2–3%); SHARE CAPTURE = Data Center YoY growth − big-four capex YoY growth, two quarters negative = share loss. (7) TAIWAN classified — duration_changing / nvda_asset / noise — never scored on sight; shared tail with ASML, sized upstream. Composite weights regime-conditional on the CAPEX CYCLE (guided sequential growth = next-quarter guide midpoint / last reported quarter − 1), engine V8.7: expansion 15/30/55 · moderation (0–10%) 25/40/35 · digestion 15/30/55 · driver missing/stale 20/35/45. Q3 FY27 guide $108.0B vs Q2 actual $96.22B = +12.2% → EXPANSION, gate live on the buy side. ★ HYPERSCALER-CAPEX HEADLINES ARE CLASSIFIED: guide_cut (information) / funding_anxiety (negative FCF or debt funding, guide HELD — a buy setup ONLY with coverage ≥ 1.0, otherwise the digestion mechanism) / nvda_specific (DOJ, Megaspeed, export enforcement — never bought blind) / macro_rates (broad fear — a setup with the canaries intact). Precedent Oct 29–30, 2026: Alphabet FCF −$9.07B and 2027 capex → ~$300B, Amazon TTM FCF −$42.4B with capex held at ~$220B, Intel −29% on a memory-driven PC correction, SOX −6–7%, NVDA −3–5% to ~$203–207 — funding_anxiety with coverage ≤ 1.0, information not oversold. TWO CANARIES: gross margin vs the 74.0% guide (Q2 75.0% — the first guide-down of the cycle, memory scarcity; ≥73 intact / 70–73 degraded / <70 broken = thesis-level) and the aggregate capex-guide TRAJECTORY (this week HELD: MSFT ~$170B on accounting, GOOGL >$200B with 2027 ~$300B, META floor $135–145B, AMZN $220B; one CUT = trim, two = thesis). Beat vs guide 5.7% last vs 8.1% avg (14 straight) — under 3% or a miss = inflection flag. SIGNATURE TACTICAL: AI-trade dislocation (NVDA lagging SMH >5pp/30d, no NVDA event); drawdown ladder 40% (setup >15%, strong >25%) at HALF amplitude while coverage < 1.0 or unknown. EARNINGS WINDOW: Q3 FY27 prints TUESDAY NOVEMBER 17, 2026 AFTER the close (confirmed; window from Nov 7; reaction day Nov 18) — within ±10 days HALVE tactical conviction and say so; post-print, the Q4 guide resets the regime first, then gross margin vs 74%, then coverage on the hyperscalers' Q3 filings. PRIMARY SIGNALS: coverage ratio (every big-four input reported), forward PEG, gross margin canary, capex-guide trajectory, beat vs guide, share capture, DSO trend, Rubin share (~20% guided), financed-demand share, diluted share count YoY (24,432M → 24,285M, −0.6% in two quarters; $235B authorization), AVGO forward P/E (secondary, ±15%), Taiwan class. Context Oct 29: $213.66, mcap ~$5.15T, ~10.7% below the ~$239 Oct 6 high, YTD ~+15%, beta ~2.1; 60 analysts (10 Strong Buy / 49 Buy / 1 Sell), avg target ~$329; Huang sells under 10b5-1 plans — establish plan status, never decisive. Search for: NVDA price, 52w range, RSI, SMA50/200, 30d return vs SMH/AVGO/AMD/TSM/SPY, each big-four TTM OCF and capex (latest 10-Q), their current capex guides, FY1/FY2 consensus EPS, TTM equity gains and GAAP NI, TTM FCF, inventory and DSO, Data Center growth and the Hyperscale/ACIE split, Rubin mix, HBM/CoWoS supply, China H200 status, Megaspeed/DOJ status, any Taiwan headline, insider transactions, confirmed earnings date. Most days = NEUTRAL — scores beyond ±20 on a normal day mean something is miscalibrated. Meaningful scores: AI-trade dislocations, classified air pockets, canary changes, coverage prints, capex-guide changes, earnings-window resets.\n` : "";
 
+  const jpmGuidance = isJPM ? `\nCRITICAL — JPM SCORING (V1): JPM is JPMORGAN CHASE & CO. (NYSE: JPM, CIK 19617, New York) — the bank holding company (Chase consumer banking and card, the Commercial & Investment Bank, Asset & Wealth Management); you are scoring its COMMON STOCK. ★ SELL-SIDE NAME TRAP — a NEGATIVE CONSTRAINT: "JPMorgan" is also the most-quoted research desk in the world. A headline where JPMorgan is the SOURCE (an analyst rating or target on another company, a strategist's market call, a commodity or rates forecast, a J.P. Morgan Asset Management fund, the J.P. Morgan Healthcare Conference) is NOT news about JPM the stock — never cite it as a catalyst, risk or rationale and never let it move a score; your web search WILL return many of these, so check the SUBJECT of every result. NOT Morgan Stanley (a separate company and a peer). JPM replaced NOW (ServiceNow) in this slot in December 2026 — no logic transfers. A FORTRESS FRANCHISE whose real product is RETURN ON TANGIBLE COMMON EQUITY (17% through-the-cycle target; 20% in Q3 2026, 21% excluding significant items), sitting on a CREDIT CYCLE that sets the level of every reported number. THE RULE: value it on what return the PRICE DISCOUNTS — justified P/TBV = (ROTCE − g)/(COE − g), so at COE 10% / g 5% IMPLIED ROTCE = P/TBV × 5 + 5 (2.00x = 15% strong buy · 2.40x = 17% buy · up to 18.5% lean buy · above the core ROTCE the franchise earns = rich). Build-time anchors: tangible book $112.64 per share at September 30, 2026; $302.90 at the December 11, 2026 close = 2.69x = about 18.4% implied (lean buy); buy line ≈ $270, trim line ≈ $360 at a 21% core ROTCE. SOURCE the reported tangible book value per share with its period end and components, and core TTM ROTCE — the lens is scored ONLY on a tangible book you can source from the earnings release or 10-Q/10-K. SEVEN GUARDRAILS: (1) SIGNIFICANT ITEMS — never score the reported trailing P/E (Q2 2026 EPS carried a $4.6B Visa gain; Q3 $658M of securities losses); core figures only, as context. (2) MARKETS-NII TRAP — never score total NII ($27.1B, +13% in Q3); NII EXCLUDING MARKETS only ($24.7B, +6%), against its guide (Q4 2026 about $25.5B; 2027 about $107B). (3) CAPITAL OPTICS — a CET1 decline from loan growth is deployment, only LOSSES are deterioration; and sector relief is not JPMorgan relief: score nothing from the December 10, 2026 final capital rules until JPMorgan publishes its OWN requirement (11.5% today; CET1 13.9% = about 240bp of buffer). (4) INVESTMENT-SPEND ASYMMETRY — JPMorgan always guides expense up (2027: $116–117B, raised December 9); penalize negative jaws ONLY when core TTM ROTCE has eroded below 18.5%. (5) PRUDENCE IS NOT DETERIORATION — classify every reserve build (growth / macro_prudence / specific_credit / release); only specific_credit counts. (6) SUCCESSION is a falsifier watch, never a score input. (7) the SELL-SIDE NAME TRAP above. TWO CANARIES: card net charge-offs vs the full-year guide (2.91% vs about 3.2% — within 25bp intact · within 50bp degraded · beyond broken) and the CET1 buffer over JPMorgan's STATED requirement (≥150bp intact · 100–150 degraded · <100 broken). NO TWIN — the benchmark is the MEDIAN of BAC / WFC / C / GS / MS (never one bank); JPM's spread to it drifts positive, so only a spread well BELOW its own trailing trend with no JPMorgan-specific event is a setup; a sector-wide drawdown with JPM in line is beta. A −3% session is a HEADLINE MOVE to classify: sector_macro (buy setup with both canaries unbroken) / guidance (information) / credit_event and cyber_legal (verify and size, never bought on sight) / sell_side_name (not about JPM). ⛔ RETURN GATE: do not score a strategic BUY on a tangible book you cannot verify; in a STRESS credit regime (ICE BofA US High Yield OAS above 450bp, or wider by 100bp or more over 90 days) do not score a strategic TRIM unless the franchise is impaired (CET1 buffer under 100bp or core TTM ROTCE under 10%) or the verified implied ROTCE exceeds core TTM ROTCE. Composite weights regime-conditional on that spread, engine V8.8: <300bp benign 25/40/35 · 300–450bp normal 20/35/45 · stress 15/30/55 — source the level and its 90-day change and state the regime. Markets and investment-banking strength is reported, never extrapolated. Dividend yield reported, not scored. EARNINGS: Q4 2026 is EXPECTED January 14, 2027 before the open (third-party calendars — confirm against JPMorgan investor relations); within ±10 days halve tactical conviction and say so. Most days neutral (beta ~1.03).\n` : "";
+
 
   const calibrationBlock = buildCalibrationBlock(h.symbol, CALIBRATION, md.price?.current);
   const temporalLine = buildTemporalLine(h.symbol, TEMPORAL_Z); // v8.2.0: own-history context (empty when ineligible)
@@ -2438,7 +2613,7 @@ function buildSearchPrompt(h) {
   // v8.0: static (cacheable) blocks in system; dynamic data in the user message.
   const perTickerSystem = `HOLDING: ${h.symbol} (${h.name} — ${h.sector}) | Archetype: ${h.archetype}
 Composite weights: tactical ${Math.round(h.weights.t*100)}%, positional ${Math.round(h.weights.p*100)}%, strategic ${Math.round(h.weights.s*100)}%.
-${cyclicalWarning}${asmlGuidance}${amkbyGuidance}${kofGuidance}${glncyGuidance}${linGuidance}${msftGuidance}${lhxGuidance}${tmoGuidance}${nowGuidance}${maGuidance}${isrgGuidance}${mlmGuidance}${uberGuidance}${cvxGuidance}${nvdaGuidance}`;
+${cyclicalWarning}${asmlGuidance}${amkbyGuidance}${kofGuidance}${glncyGuidance}${linGuidance}${msftGuidance}${lhxGuidance}${tmoGuidance}${maGuidance}${isrgGuidance}${mlmGuidance}${uberGuidance}${cvxGuidance}${nvdaGuidance}${jpmGuidance}`;
 
   const user = `VERIFIED DATA (from APIs — do NOT override these):
 ${(() => {
