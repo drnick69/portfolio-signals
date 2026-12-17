@@ -155,6 +155,40 @@
 // per-print regime driver has not yet been refreshed and the engine fell back
 // to the base weight triple (a mechanical shift in blended scores, not a view).
 //
+// v8.9.0 sync (December 2026) — NO CODE CHANGE REQUIRED; note only. The
+// NOW → JPM swap behaves like every precedent: JPM's panel begins accumulating
+// from its first attributed date with small-n / insufficient-data grades for
+// its first weeks, while NOW's historical stats (132 observations, 2026-05-19
+// to 2026-12-15) persist until its log entries age out.
+// Volatility: no special caution. score-engine V8.8 bands JPM RSI 35/70 with a
+// ±1.5% daily noise floor, the tightest of the recent names (CVX ±2%, UBER and
+// NVDA ±2.5%).
+// ⚠ THE CALENDAR CAUTION IS SCHEDULED. JPM's Q4 2026 print is 2027-01-14
+// (company-announced; results at about 6:45 a.m. Eastern, so the reaction is
+// that session) — its 20th session if first logged on 2026-12-16. Its earliest
+// positional (20d) observations therefore END on the print, and the tactical
+// ones from the week before straddle it. It also carries an UNSCHEDULED event
+// class: a session of −3% or worse is a HEADLINE MOVE that the LLM classifies
+// (sector_macro, guidance, credit_event, cyber_legal, sell_side_name) and
+// score-engine V8.8 scores by class. Prefer positional panels that begin after
+// the 2027-01-14 print.
+// ⚠⚠ JPM'S STRATEGIC PANEL CAN BE ONE-SIDED BY RULE — CONDITIONALLY, AND IN
+// EITHER DIRECTION. Unlike CVX's and NVDA's, score-engine V8.8's return gate
+// is OFF on an ordinary day. It floors the blended strategic score at 0
+// (side "no_buy") while the implied ROTCE cannot be computed or the
+// pipeline's tangible book is unverified or stale — which is the state from
+// the FIRST run if fetch v4.22's EDGAR read does not reconcile (its XBRL tags
+// have not been run against live EDGAR). It caps the score at 0 (side
+// "no_trim") while the credit regime reads stress with the franchise intact.
+// Both at once pins it at 0 (side "neutral", new in V8.8). Floored, capped and
+// pinned scores land in the neutral band and drop out of the hit rate
+// (correctly — a gated score is not a call). So a JPM strategic panel with no
+// buy-side calls across days logged "no_buy", no trim-side calls across days
+// logged "no_trim", or no calls at all across days logged "neutral", is the
+// gate, not a model finding. log-signals V8.9.0 records cycle_gate_active /
+// cycle_gate_side per day, with regime_basis "hy_oas_bp" and the HY OAS level
+// in regime_driver.
+//
 // Runs nightly after attribute-signals.mjs.
 // ────────────────────────────────────────────────────────────────────────────────
 
