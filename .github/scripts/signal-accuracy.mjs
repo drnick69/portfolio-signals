@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// signal-accuracy.mjs v1.9 — Forward-looking signal accuracy tracker.
+// signal-accuracy.mjs v2.0 — Forward-looking signal accuracy tracker.
 //
 // v1.3 (June 2026) — CSV PARSE HARDENING:
 //   The naive split(",") parser accepted rows WIDER than the header and read
@@ -284,6 +284,65 @@
 // stay clean. Aggregation logic remains symbol-agnostic — UBER stats
 // accumulate from its first logged date forward, and PBR.A's historical rows
 // keep aggregating unchanged as closed history.
+
+// v2.0 — JPM v8.9 context propagation (NOW → JPM holdings swap; sync with
+// log-signals V8.9.0, which appends 44 columns and migrates the header
+// 410 → 454 — or from any earlier prefix; all pure appends). BUILT ON v1.9
+// (NVDA add): deploy this file INSTEAD of v1.9. As at v1.4–v1.9, the
+// EXACT-width contract is DYNAMIC against the on-disk header (headers.length),
+// so NO width constant changes here. Re-tested rather than assumed: genuine
+// v1.9 parses a post-migration 454-wide file with zero rows skipped, and so
+// does this file. NOW's rows stop arriving; its closed history keeps
+// aggregating unchanged (aggregation is symbol-agnostic), and its columns stay
+// in the file, blank from the first post-swap row. JPM stats accumulate from
+// its first logged date forward.
+//
+// ★★ AS AT v1.6–v1.9, THE IMPORTANT CHANGES ARE FLAGS, NOT METRICS — and the
+//    most important one arrives with NO new code, because log-signals V8.9.0
+//    REUSES columns:
+//   • cycle_gate_active + cycle_gate_side (v1.8's read) now also qualify JPM's
+//     strategic_score. score-engine V8.8's RETURN GATE bounds the BLENDED
+//     strategic score and rides the same two flags, with a THIRD side:
+//       "no_buy"  — tangible book unverified, stale or missing → floored at 0
+//                   (FAILS CLOSED: a day the SEC read fails reads true / no_buy)
+//       "no_trim" — STRESS credit regime with the franchise intact → capped at 0
+//       "neutral" — both at once → pinned at 0. ⚠ NEW VALUE. It needs no code
+//                   here (the side is carried as a string), but any reader that
+//                   assumed two sides must admit a third.
+//     strategic_score on such a row is rule-bounded, not a valuation read.
+//   • regime (v1.1) on JPM rows reads benign | normal | stress_level |
+//     stress_velocity | stress_both | base — the suffix names the leg of the
+//     credit regime that fired.
+// New reads, attached only when the CSV cell is populated (JPM-only today):
+//   • credit_velocity_missing — pairs with regime, as NVDA's driver_stale does.
+//     TRUE = the 90-day change in high-yield spreads was unavailable, so the
+//     regime was set on the LEVEL alone and a velocity-triggered stress regime
+//     could not have been detected. hy_oas_90d_change_bp travels with it (the
+//     trigger is +100bp) so the distance to the trigger is on the snapshot.
+//   • The flagship strategic lens travels TOGETHER: price_to_tbv with
+//     tbv_verified (FALSE = the multiple is on an unreconciled, stale or
+//     out-of-band tangible book — not a valuation read, and the gate holds the
+//     buy side shut), tbv_per_share, tbv_period_end and tbv_source. Implied
+//     ROTCE is price_to_tbv × 5 + 5 (COE 10%, g 5%) — derivable, not carried.
+//   • premium_to_peer_median_pct with peer_median_p_tbv and peer_p_tbv_count.
+//     ⚠ The premium is not a signal on its own: a wide premium in a stress
+//     regime is flight to quality, so read it beside regime.
+//   • peer_spread_30d_pp + peer_spread_z + peer_dislocation_active +
+//     peer_dislocation_strong + peer_dislocation_basis — THE signature tactical
+//     read. ★ peer_dislocation_basis labels the flags: "z_score" is the full
+//     read; "drift_adjusted_fallback" is indicative (half weight in the engine).
+//   • kbwb_vs_spy_30d_pp — the bank factor overlay.
+// Needs nothing new: regime (v1.1), market_cap_busd and the gate pair (v1.8).
+// NOT propagated, deliberately: the five tangible-book components and the raw
+// filing figure with its anchor residual (diagnostics — they recompute
+// tbv_per_share and stay in signals.csv and daily-log); the six individual
+// 30-day returns and five individual P/TBVs (the median and the spread carry
+// the read); the trailing mean / SD / observation count (peer_spread_z is
+// their product); hy_oas_5d_change_bp. All remain in signals.csv.
+//
+// Same forward-compatibility pattern throughout: blanks/absent columns no-op,
+// fields attach only when populated, so other holdings and pre-v8.9 history
+// stay clean.
 
 // v1.9 — NVDA v8.8 context propagation (15th-holding ADD; sync with
 // log-signals V8.8.0, which appends 69 columns and migrates the header
@@ -845,6 +904,15 @@ function aggregateStats(forwardReturns) {
 // and taiwan_headline_class — when the CSV row carries those columns. Added by
 // log-signals V8.8.0. cycle_gate_active / cycle_gate_side and the air-pocket
 // trio need no new read: log-signals V8.8.0 reuses those columns. Same pattern.
+// v2.0: Also propagates JPM v8.9 context — credit_velocity_missing (pairs with
+// regime: the regime was set on the level alone) with hy_oas_90d_change_bp,
+// the tangible-book read (price_to_tbv + tbv_verified + tbv_per_share +
+// tbv_period_end + tbv_source, TOGETHER), the peer-median premium trio, the
+// peer-median dislocation set (spread, z, the two flags and the basis that
+// labels them) and kbwb_vs_spy_30d_pp — when the CSV row carries those
+// columns. Added by log-signals V8.9.0. cycle_gate_active / cycle_gate_side
+// need no new read (the return gate reuses them; the side may now read
+// "neutral"). Same pattern.
 function getYesterdaySnapshot(rows, tradingDates) {
   if (tradingDates.length < 2) return null;
 
@@ -1335,6 +1403,67 @@ function getYesterdaySnapshot(rows, tradingDates) {
     // Classified, never scored on sight: duration_changing / nvda_asset / noise.
     const taiwanClass = strOrNull(row.taiwan_headline_class);
     if (taiwanClass != null) holding.taiwan_headline_class = taiwanClass;
+
+    // v2.0: JPM v8.9 context — only attached when CSV cells are populated
+    // (JPM-only in current builds). Pre-v8.9 CSV history leaves these columns
+    // undefined, helpers no-op, other holdings stay clean. JPM's return gate
+    // arrives via cycle_gate_active / cycle_gate_side (v1.8) — the side may
+    // read "no_buy", "no_trim" or, new with this archetype, "neutral" — and
+    // its regime band via regime (v1.1).
+
+    // ★★ Pairs with regime (v1.1). TRUE = the 90-day change in high-yield
+    // spreads was unavailable, so the credit regime on this row was set on the
+    // LEVEL alone — a velocity-triggered stress regime could not have been
+    // detected. The change itself travels with it (the trigger is +100bp).
+    const creditVelocityMissing = boolOrNull(row.credit_velocity_missing);
+    const hyOas90dChange = numOrNull(row.hy_oas_90d_change_bp);
+    if (creditVelocityMissing != null) holding.credit_velocity_missing = creditVelocityMissing;
+    if (hyOas90dChange != null) holding.hy_oas_90d_change_bp = hyOas90dChange;
+
+    // ★★ The flagship strategic lens travels TOGETHER. tbv_verified labels
+    // price_to_tbv: FALSE = the multiple sits on an unreconciled, stale or
+    // out-of-band tangible book — not a valuation read, and the return gate
+    // holds the buy side shut (cycle_gate_side above reads no_buy / neutral).
+    // Implied ROTCE = price_to_tbv × 5 + 5 (COE 10%, g 5%) — derivable.
+    const priceToTbv = numOrNull(row.price_to_tbv);
+    const tbvVerified = boolOrNull(row.tbv_verified);
+    const tbvPerShare = numOrNull(row.tbv_per_share);
+    const tbvPeriodEnd = strOrNull(row.tbv_period_end);
+    const tbvSource = strOrNull(row.tbv_source);
+    if (priceToTbv != null) holding.price_to_tbv = priceToTbv;
+    if (tbvVerified != null) holding.tbv_verified = tbvVerified;
+    if (tbvPerShare != null) holding.tbv_per_share = tbvPerShare;
+    if (tbvPeriodEnd != null) holding.tbv_period_end = tbvPeriodEnd;
+    if (tbvSource != null) holding.tbv_source = tbvSource;
+
+    // Premium to the peer-median P/TBV (BAC / WFC / C / GS / MS — never one
+    // bank) with the count behind the median. ⚠ Not a signal on its own: a wide
+    // premium in a stress regime is flight to quality — read it beside regime.
+    const premiumToPeerMedian = numOrNull(row.premium_to_peer_median_pct);
+    const peerMedianPTbv = numOrNull(row.peer_median_p_tbv);
+    const peerPTbvCount = numOrNull(row.peer_p_tbv_count);
+    if (premiumToPeerMedian != null) holding.premium_to_peer_median_pct = premiumToPeerMedian;
+    if (peerMedianPTbv != null) holding.peer_median_p_tbv = peerMedianPTbv;
+    if (peerPTbvCount != null) holding.peer_p_tbv_count = peerPTbvCount;
+
+    // THE signature tactical read — JPM's 30-session spread to the peer median,
+    // less its own trailing mean, in trailing SDs. ★ peer_dislocation_basis
+    // labels the two flags: "z_score" is the full read, "drift_adjusted_fallback"
+    // an indicative one (half weight in the engine).
+    const peerSpread30d = numOrNull(row.peer_spread_30d_pp);
+    const peerSpreadZ = numOrNull(row.peer_spread_z);
+    const peerDislocation = boolOrNull(row.peer_dislocation_active);
+    const peerDislocationStrong = boolOrNull(row.peer_dislocation_strong);
+    const peerDislocationBasis = strOrNull(row.peer_dislocation_basis);
+    if (peerSpread30d != null) holding.peer_spread_30d_pp = peerSpread30d;
+    if (peerSpreadZ != null) holding.peer_spread_z = peerSpreadZ;
+    if (peerDislocation != null) holding.peer_dislocation_active = peerDislocation;
+    if (peerDislocationStrong != null) holding.peer_dislocation_strong = peerDislocationStrong;
+    if (peerDislocationBasis != null) holding.peer_dislocation_basis = peerDislocationBasis;
+
+    // Bank factor overlay (tactical, not the gate).
+    const kbwbVsSpy = numOrNull(row.kbwb_vs_spy_30d_pp);
+    if (kbwbVsSpy != null) holding.kbwb_vs_spy_30d_pp = kbwbVsSpy;
 
     snapshot.holdings[row.symbol] = holding;
   }
