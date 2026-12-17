@@ -188,6 +188,55 @@
 //   MLM's Quikrete artifact and CVX's Q3'25 roll-off — it does not touch
 //   temporal z.
 //
+// v8.9.0 sync (December 2026) — NO CODE CHANGE REQUIRED; note only.
+//   The NOW → JPM swap needs nothing here, for the same reasons as CVX above:
+//     • JPM enters at n=0 and surfaces "CALIBRATION PENDING — 0/60
+//       observations" from its first run, with the accompanying instruction
+//       not to make own-history-percentile claims. If it is first logged on
+//       2026-12-16, the 60th session falls on 2027-03-15; any later deploy
+//       pushes that back day for day.
+//     • NOW stops appearing in calibration-v2.json as its rows age out of the
+//       trailing window. No retirement handling is needed.
+//   The MLM note applies again: JPMorgan has decades of price history and a
+//   score history in THIS system that starts at zero on the swap date. The
+//   60-observation gate measures the latter.
+//   ⚠⚠ JPM'S GATE IS TWO-SIDED AND CONDITIONAL — NOT ON FROM DAY ONE BY RULE,
+//   UNLIKE CVX'S AND NVDA'S. On an ordinary day score-engine V8.8's return
+//   gate is OFF and both sides of JPM's strategic score are live. It turns on
+//   in two situations, and they censor OPPOSITE sides:
+//     • no_buy — the implied ROTCE cannot be computed, or the pipeline's
+//       tangible book is unverified or stale. Every strategic score is bounded
+//       at ≥ 0 until the book verifies. ⚠ This is the state from the FIRST run
+//       if fetch v4.22's EDGAR read does not reconcile: its XBRL tags have not
+//       been run against live EDGAR. Check the first run's "JPM tangible book"
+//       log line before reading anything into an early strategic baseline.
+//     • no_trim — the credit regime reads stress (HY OAS above 450bp, or up
+//       100bp or more in 90 days) with the franchise intact and the stock not
+//       verifiably rich. Every strategic score is bounded at ≤ 0.
+//     Both at once is side "neutral" (new in V8.8): the score is exactly 0.
+//   A gated stretch censors the baseline from one side (or pins it): its
+//   dispersion is compressed, and |tz| on the first ungated day will read
+//   larger than the move deserves. log-signals V8.9.0 records
+//   strategic.cycle_gate_active / cycle_gate_side on JPM rows; calibration-v2
+//   .mjs does not read them. Read JPM's strategic tz with the logged gate
+//   state beside it.
+//   ⚠ A SECOND baseline artifact, of NVDA's base_stale kind. The credit regime
+//   re-weights the layers: 25/40/35 with HY OAS under 300bp, 20/35/45 from 300
+//   to 450bp, 15/30/55 in stress, and the base 20/35/45 when the series is
+//   missing. A crossing changes the weight triple — a MECHANICAL shift in the
+//   composite, not a change of view. HY OAS read 380bp in the 2026-12-15 log:
+//   mid-band, 80bp above the lower crossing and 70bp under stress.
+//   log-signals V8.9.0 records regime, regime_driver (the level in bp) and
+//   regime_basis "hy_oas_bp" per row.
+//   ⚠ A step that DOES touch temporal z, once a quarter, and is not news: the
+//   strategic lens is implied ROTCE on the EDGAR tangible book, which refreshes
+//   only when a 10-Q or 10-K is filed. Between filings P/TBV moves with price
+//   alone; on the filing day the denominator steps. A jump in JPM's strategic
+//   score on a 10-Q / 10-K date with no price move is that refresh.
+//   ⚠ Not to be confused with JPM's reported trailing P/E, which can carry a
+//   significant item (Q3 2026 did): score-engine V8.8 never scores it — like
+//   the MLM, CVX and NVDA artifacts above, it does not touch temporal z.
+//
 // Imported by generate-signals.mjs:
 //   import { loadCalibration, buildCalibrationBlock } from "./calibration-loader.mjs";
 //
