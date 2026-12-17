@@ -1,5 +1,86 @@
 #!/usr/bin/env node
-// fetch-market-data.mjs v4.21 — Finnhub (quotes) + TwelveData (technicals) + FRED (macro) + NY Fed (GSCPI) + Alpaca (bars)
+// fetch-market-data.mjs v4.22 — Finnhub (quotes) + TwelveData (technicals) + FRED (macro) + NY Fed (GSCPI) + Alpaca (bars) + SEC EDGAR (tangible book)
+//
+// v4.22 (December 2026): HOLDINGS SWAP — sold NOW (ServiceNow /
+// ai_workflow_quality_compounder), bought JPM (JPMorgan Chase /
+// fortress_franchise_capital_compounder). Still 15 scored holdings. BUILT ON
+// v4.21 (NVDA add): every prior swap and add lives in this file, so v4.22
+// supersedes v4.21 — deploy this one, not both.
+//   Removals:
+//     - NOW removed from SYMBOLS; JPM takes its slot.
+//     - CRM, WDAY, ADBE, IGV aux entries removed (NOW-only; no other consumer —
+//       the MSFT mega-cap cohort is GOOGL/META/AAPL and is untouched).
+//     - fetchNOWHistoricalReturns(), Stage 3g and the NOW attachment block
+//       removed (6 Alpaca calls and 3 Finnhub metric calls retired). The stage
+//       letter is left vacant rather than relettering every later stage.
+//     - ⚠ TIPS 10Y (DFII10) is NOT removed from the FRED stage. NOW's real-rate
+//       gate was one reader among many in score-engine, and log-signals writes
+//       it as a CSV column. Nothing in the macro stage changes.
+//   Additions for JPM (PEER-MEDIAN pattern — new to this file):
+//     - BAC, WFC, C, GS, MS aux quotes, WITHOUT metrics. No bank shares JPM's
+//       mix (BAC/WFC the deposit franchise, GS/MS banking and markets, C global
+//       payments), so there is no twin and no weighted cohort: the benchmark is
+//       the MEDIAN of the five, null below three. Their P/Es are not fetched —
+//       the valuation read is price to TANGIBLE BOOK, from filings.
+//     - KBWB aux quote (Invesco KBW Bank ETF — the bank FACTOR proxy only. The
+//       dislocation benchmark is the peer median, never this index.)
+//     - New fetchJPMHistoricalReturns() (8 Alpaca calls: JPM + five peers over
+//       ~430 calendar days, KBWB and SPY over 60) → cohort_relative and
+//       factor_flow. ★ THE PEER SPREAD DRIFTS: JPM has out-returned the group
+//       for years, so a raw "lagging by Npp" rule (every other block's test)
+//       is wrong here. The read is the 30-session spread to the peer median
+//       LESS its own trailing mean, in trailing SDs, from a year of rolling
+//       spreads: peer_spread_z ≤ −1.5 setup, ≤ −2.0 strong. Under 126
+//       observations it degrades to a labelled, indicative drift-adjusted
+//       spread (≤ −5pp). factor_flow.kbwb_vs_spy_30d_pp: active >+2pp |
+//       neutral ±2pp | absent <−2pp.
+//   ★ CREDIT REGIME — NUMERIC AND SELF-UPDATING. No human-maintained constant.
+//     New fetchJPMCreditRegime() pulls 140 days of ICE BofA US High Yield OAS
+//     (FRED BAMLH0A0HYM2 — the macro stage already takes its latest print; this
+//     is 1 more call for the history) and emits credit_regime: benign < 300bp
+//     (25/40/35) · normal 300–450 (20/35/45) · stress > 450bp OR a widening of
+//     ≥ 100bp over 90 calendar days (15/30/55), with the trigger named. The
+//     velocity leg is the point: 376bp is a normal level, but it was 270bp in
+//     late August. Identical bands and boundary handling to jpm-strategy.jsx
+//     v1 resolveCreditRegime(). If the history pull fails the level falls back
+//     to the macro stage's reading and velocity_missing goes TRUE; no reading
+//     at all → driver_missing TRUE and the base triple.
+//   ★ TANGIBLE BOOK — FROM SEC FILINGS, ANCHOR-RECONCILED. The model's
+//     flagship lens is implied ROTCE = P/TBV × (COE − g) + g, and its return
+//     gate fails the buy side closed on an unverified tangible book — so an
+//     LLM-sourced one would close the gate every day (the NVDA PEG lesson).
+//     New fetchJPMTangibleBook() takes SEC EDGAR's XBRL companyfacts for JPM
+//     and the five peers (6 calls) and computes tangible common equity per
+//     share from tagged components, then reconciles the arithmetic at the
+//     2026-09-30 anchor against the figure each bank REPORTED for that date
+//     (JPM within 2% of tangible common equity; peers within 6%). The
+//     reconciling residual — the deferred-tax add-back and share-basis items
+//     XBRL does not carry — is carried in dollars to the latest filed period
+//     on the same tags. Reconciled → source "pipeline_edgar"; not →
+//     "pipeline_edgar_unreconciled" with the per-share value NULL. Details and
+//     the failure modes it catches are at the stage itself (3r).
+//       • cohort_valuation: JPM and peer P/TBV, the peer median and
+//         premium_to_peer_median_pct. NOT gated the way the trailing-P/E
+//         premiums in this file are — but its ZONE is not computed here: it is
+//         conditioned on the ROTCE lead (LLM-sourced) and on the regime.
+//       • implied ROTCE, the buy and trim lines and the return gate are
+//         score-engine's. This file stops at a verified P/TBV.
+//   ⚠ ONE DEPLOYMENT DEPENDENCY: data.sec.gov refuses undeclared agents. This
+//     file reads the RLD_USER_AGENT secret risk-language-diff.mjs already uses;
+//     daily-signal.yml must pass it to the Fetch Market Data step. Without it
+//     the run still completes — JPM's tangible book is null, logged loudly.
+//   ⚠ UNTESTED AGAINST LIVE FILINGS AT BUILD TIME. The six banks' XBRL tags
+//     were written from the taxonomy, not read off EDGAR. The anchor check is
+//     the live test: the first run logs, per bank, the components, the tags
+//     used and the deviation from the reported figure, and a bank that does
+//     not reconcile is withheld, not trusted. A miss logs the tags that DO
+//     carry a fact at the anchor date, so the fix is one candidate-list entry.
+//   NOT done here, by design: core ROTCE (JPM's and the peers'), NII
+//   ex-Markets, the guides, card charge-offs, CET1 against its requirement,
+//   net repurchases and significant items are LLM-sourced (segment, guidance
+//   and non-GAAP data are not standard XBRL tags) and ship as explicit nulls.
+//   No earnings-date constant: JPM's regime driver needs none, and the Q4
+//   2026 date was not yet confirmed by the company at build time.
 //
 // v4.21 (October 2026): HOLDINGS ADD — NVDA (NVIDIA /
 // ai_compute_platform_cycle_leader). 14 → 15 scored holdings. An ADD, not a
@@ -435,7 +516,7 @@ const SYMBOLS = [
   { symbol: "ASML",  finnhub: "ASML",  td: "ASML" },
   { symbol: "LIN",   finnhub: "LIN",   td: "LIN" },
   { symbol: "MSFT",  finnhub: "MSFT",  td: "MSFT" },
-  { symbol: "NOW",   finnhub: "NOW",   td: "NOW" },
+  { symbol: "JPM",   finnhub: "JPM",   td: "JPM" },    // ← v4.22 (SWAP — NOW's slot)
   { symbol: "TMO",   finnhub: "TMO",   td: "TMO" },
   { symbol: "CVX",   finnhub: "CVX",   td: "CVX" },
   { symbol: "GLNCY", finnhub: "GLNCY", td: "GLNCY" },
@@ -464,10 +545,6 @@ const AUX_SYMBOLS = [
   { symbol: "ITA",   finnhub: "ITA",   purpose: "lhx_defense_factor" },                     // iShares Aero & Defense ETF
   { symbol: "XBI",   finnhub: "XBI",   purpose: "tmo_biotech" },                            // SPDR Biotech (funding proxy)
   { symbol: "DHR",   finnhub: "DHR",   purpose: "tmo_peer",          needsMetrics: true },  // Danaher (bioprocessing peer)
-  { symbol: "CRM",   finnhub: "CRM",   purpose: "now_cohort",        needsMetrics: true },  // SaaS cohort (Salesforce)
-  { symbol: "WDAY",  finnhub: "WDAY",  purpose: "now_cohort",        needsMetrics: true },  // SaaS cohort (Workday)
-  { symbol: "ADBE",  finnhub: "ADBE",  purpose: "now_cohort",        needsMetrics: true },  // SaaS cohort (Adobe)
-  { symbol: "IGV",   finnhub: "IGV",   purpose: "now_software_factor" },                    // iShares Expanded Tech-Software ETF
   { symbol: "V",     finnhub: "V",     purpose: "ma_twin",           needsMetrics: true },  // Visa — MA duopoly twin (the ONLY comparator)
   { symbol: "MDT",   finnhub: "MDT",   purpose: "isrg_cohort",       needsMetrics: true },  // Medtronic (Hugo) — devices cohort
   { symbol: "SYK",   finnhub: "SYK",   purpose: "isrg_cohort",       needsMetrics: true },  // Stryker — devices cohort
@@ -489,6 +566,12 @@ const AUX_SYMBOLS = [
   { symbol: "AMD",   finnhub: "AMD",   purpose: "nvda_reference",    needsMetrics: true },  // AMD — merchant rival REFERENCE only, never scored
   { symbol: "TSM",   finnhub: "TSM",   purpose: "nvda_reference",    needsMetrics: true },  // TSMC ADR — sole leading-edge foundry, supplier REFERENCE only, never scored
   { symbol: "SMH",   finnhub: "SMH",   purpose: "nvda_ai_factor" },                         // VanEck Semiconductor ETF — AI/semis factor proxy
+  { symbol: "BAC",   finnhub: "BAC",   purpose: "jpm_peer" },                               // Bank of America — JPM peer MEDIAN (deposit franchise). Quote only: the read is P/TBV from filings, not P/E
+  { symbol: "WFC",   finnhub: "WFC",   purpose: "jpm_peer" },                               // Wells Fargo — JPM peer median (deposit franchise)
+  { symbol: "C",     finnhub: "C",     purpose: "jpm_peer" },                               // Citigroup — JPM peer median (global payments / treasury)
+  { symbol: "GS",    finnhub: "GS",    purpose: "jpm_peer" },                               // Goldman Sachs — JPM peer median (banking and markets)
+  { symbol: "MS",    finnhub: "MS",    purpose: "jpm_peer" },                               // Morgan Stanley — JPM peer median (markets and wealth)
+  { symbol: "KBWB",  finnhub: "KBWB",  purpose: "jpm_bank_factor" },                        // Invesco KBW Bank ETF — bank factor proxy
 ];
 
 function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
@@ -1124,96 +1207,6 @@ async function fetchTMOHistoricalReturns() {
     : xbiRet90 < -10 ? `funding frozen (${xbiRet90}%)`
     : `mixed (${xbiRet90 >= 0 ? "+" : ""}${xbiRet90}%)`;
   console.log(`  [ALPACA-TMO] ✓ TMO 30d=${tmoRet30 != null ? (tmoRet30 >= 0 ? "+" : "") + tmoRet30 + "%" : "—"} | XBI 30d=${xbiRet30 != null ? (xbiRet30 >= 0 ? "+" : "") + xbiRet30 + "%" : "—"} | XBI 90d: ${xbi90Str} | DHR 30d=${dhrRet30 != null ? (dhrRet30 >= 0 ? "+" : "") + dhrRet30 + "%" : "—"} | TMO-DHR Δ=${tmoVsDhrPp != null ? (tmoVsDhrPp >= 0 ? "+" : "") + tmoVsDhrPp + "pp" : "—"}`);
-  return result;
-}
-
-// ─── STAGE 3g: ALPACA HISTORICAL RETURNS (NOW SaaS-cohort rotation + IGV factor) ──
-// Pulls daily closes for NOW + cohort (CRM, WDAY, ADBE) + IGV + SPY and computes:
-//   - NOW 30d return
-//   - Cohort avg 30d return (avg of CRM/WDAY/ADBE where available)
-//   - rotation_pressure_pp = NOW 30d - cohort avg 30d
-//   - rotation_pressure_active = TRUE if rotation_pressure_pp < -5 (NOW lagging SaaS cohort)
-//   - igv_vs_spy_30d_pp = IGV 30d - SPY 30d (software sector factor flow)
-// NOW is the highest-quality enterprise-SaaS compounder; rotation INTO higher-beta
-// AI/SaaS names (out of NOW) historically a buy setup, not a warning.
-// IGV > SPY = software bid active = positional positive.
-async function fetchNOWHistoricalReturns() {
-  if (!ALPACA_KEY || !ALPACA_SECRET) {
-    console.log("  [ALPACA-NOW] No keys — skipping NOW historical returns");
-    return null;
-  }
-
-  console.log("  [ALPACA-NOW] Fetching NOW/CRM/WDAY/ADBE/IGV/SPY bars for cohort rotation + software factor...");
-  const symbols = ["NOW", "CRM", "WDAY", "ADBE", "IGV", "SPY"];
-  const closes = {};
-  const end = new Date().toISOString().split("T")[0];
-  const start = new Date(Date.now() - 86400000 * 60).toISOString().split("T")[0];
-
-  for (const sym of symbols) {
-    try {
-      const resp = await alpacaBarsFetch(
-        `https://data.alpaca.markets/v2/stocks/${sym}/bars?timeframe=1Day&start=${start}&end=${end}&limit=60&adjustment=split&feed=sip`
-      );
-      if (!resp.ok) { console.log(`    ✗ ${sym}: Alpaca ${resp.status}`); continue; }
-      const data = await resp.json();
-      const bars = data.bars || [];
-      if (bars.length < 31) { console.log(`    ✗ ${sym}: only ${bars.length} bars (need 31+)`); continue; }
-      closes[sym] = bars.map(b => b.c);
-      console.log(`    ✓ ${sym}: ${bars.length} bars`);
-    } catch (e) {
-      console.log(`    ✗ ${sym}: ${e.message}`);
-    }
-    await sleep(500);
-  }
-
-  const retNDays = (arr, n) => {
-    if (!arr || arr.length < n + 1) return null;
-    const last = arr[arr.length - 1];
-    const ago = arr[arr.length - 1 - n];
-    if (!last || !ago) return null;
-    return +(((last - ago) / ago) * 100).toFixed(3);
-  };
-
-  const nowRet30  = retNDays(closes.NOW,  30);
-  const crmRet30  = retNDays(closes.CRM,  30);
-  const wdayRet30 = retNDays(closes.WDAY, 30);
-  const adbeRet30 = retNDays(closes.ADBE, 30);
-  const igvRet30  = retNDays(closes.IGV,  30);
-  const spyRet30  = retNDays(closes.SPY,  30);
-
-  const cohortRets = [crmRet30, wdayRet30, adbeRet30].filter(r => r != null);
-  const cohortAvg = cohortRets.length > 0
-    ? +(cohortRets.reduce((a, b) => a + b, 0) / cohortRets.length).toFixed(3)
-    : null;
-
-  const rotationPp = (nowRet30 != null && cohortAvg != null)
-    ? +(nowRet30 - cohortAvg).toFixed(3)
-    : null;
-
-  const igvVsSpyPp = (igvRet30 != null && spyRet30 != null)
-    ? +(igvRet30 - spyRet30).toFixed(3)
-    : null;
-
-  const result = {
-    now_30d_return_pct:        nowRet30,
-    crm_30d_return_pct:        crmRet30,
-    wday_30d_return_pct:       wdayRet30,
-    adbe_30d_return_pct:       adbeRet30,
-    cohort_avg_30d_return_pct: cohortAvg,
-    rotation_pressure_pp:      rotationPp,
-    rotation_pressure_active:  rotationPp != null && rotationPp < -5,
-    cohort_count:              cohortRets.length,
-    igv_30d_return_pct:        igvRet30,
-    spy_30d_return_pct:        spyRet30,
-    igv_vs_spy_30d_pp:         igvVsSpyPp,
-  };
-
-  const activeStr = result.rotation_pressure_active ? " [ACTIVE — buy setup]" : "";
-  const igvStr = igvVsSpyPp == null ? "—"
-    : igvVsSpyPp > 1 ? `software bid active (+${igvVsSpyPp}pp)`
-    : igvVsSpyPp < -1 ? `software lagging (${igvVsSpyPp}pp)`
-    : "inline";
-  console.log(`  [ALPACA-NOW] ✓ NOW 30d=${nowRet30 != null ? (nowRet30 >= 0 ? "+" : "") + nowRet30 + "%" : "—"} | cohort avg=${cohortAvg != null ? (cohortAvg >= 0 ? "+" : "") + cohortAvg + "%" : "—"} | rotation Δ=${rotationPp != null ? (rotationPp >= 0 ? "+" : "") + rotationPp + "pp" : "—"}${activeStr} | IGV-SPY 30d: ${igvStr}`);
   return result;
 }
 
@@ -2482,6 +2475,545 @@ async function fetchNVDACapexCoverage(now = new Date()) {
   return out;
 }
 
+// ─── JPM (v4.22) — CREDIT REGIME · PEER-MEDIAN DISLOCATION · TANGIBLE BOOK ──
+// Three sources, three stages. Bands, thresholds and boundary handling are
+// identical to jpm-strategy.jsx v1 (resolveCreditRegime, resolvePeerDislocation,
+// resolveTbv) — change them there and here together, or not at all.
+const JPM_PEERS                 = ["BAC", "WFC", "C", "GS", "MS"];   // the benchmark is their MEDIAN — there is no twin
+const JPM_PEER_MIN_COUNT        = 3;      // fewer usable peers → the median is null, never a guess
+const JPM_REGIME_BENIGN_MAX_BP  = 300;    // HY OAS < 300bp → benign (25/40/35)
+const JPM_REGIME_STRESS_MIN_BP  = 450;    // > 450bp → stress (15/30/55) ...
+const JPM_REGIME_VELOCITY_BP    = 100;    // ... or a widening of ≥ 100bp ...
+const JPM_REGIME_VELOCITY_DAYS  = 90;     // ... over 90 calendar days
+const JPM_OAS_STALE_DAYS        = 7;      // ICE BofA publishes T+1; older than a week = flagged
+const JPM_OAS_ANCHOR_SLACK_DAYS = 7;      // the 90-day anchor must sit within a week of its target date
+const JPM_RETURN_SESSIONS       = 30;     // "30d" is 30 SESSIONS, the convention of every block in this file
+const JPM_YEAR_SESSIONS         = 252;
+const JPM_SPREAD_MIN_OBS        = 126;    // half a year of rolling spreads, or no trailing mean / SD
+const JPM_PEER_Z_SETUP          = -1.5;   // drift-adjusted spread in trailing SDs: ≤ −1.5 = setup
+const JPM_PEER_Z_STRONG         = -2.0;   // ≤ −2.0 = high-conviction setup
+const JPM_PEER_ADJ_FALLBACK_PP  = 5;      // no SD → drift-adjusted spread ≤ −5pp is INDICATIVE only
+const JPM_BANK_FACTOR_PP        = 2.0;    // KBWB − SPY 30d: active > +2 | neutral ±2 | absent < −2
+const JPM_BARS_LOOKBACK_DAYS    = 430;    // calendar days: 252 rolling observations + the 30-session window + slack
+const JPM_TBV_STALE_DAYS        = 125;    // period end older than this = a print has been missed
+const JPM_PTBV_BAND             = [0.3, 6.0];       // outside = treated as missing (a mis-parsed tag cannot pose as a multiple)
+const JPM_SHARES_BAND           = [0.1e9, 12e9];    // period-end common shares, all six banks sit well inside
+
+const jpmAddDaysISO = (iso, d) =>
+  new Date(Date.parse(iso + "T00:00:00Z") + d * 86400000).toISOString().split("T")[0];
+const jpmDaysBetween = (aISO, bISO) =>
+  Math.round((Date.parse(bISO + "T00:00:00Z") - Date.parse(aISO + "T00:00:00Z")) / 86400000);
+const jpmInBand = (v, [lo, hi]) => v != null && Number.isFinite(v) && v >= lo && v <= hi;
+const jpmMedian = xs => {
+  const a = [...xs].sort((p, q) => p - q);
+  const n = a.length;
+  if (!n) return null;
+  return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2;
+};
+// Median of the usable values, or null below the minimum count.
+const jpmPeerMedian = vals => {
+  const a = vals.filter(v => v != null && Number.isFinite(v));
+  return a.length >= JPM_PEER_MIN_COUNT ? { value: +jpmMedian(a).toFixed(3), n: a.length } : { value: null, n: a.length };
+};
+
+// ─── STAGE 3p: JPM CREDIT REGIME (FRED — ICE BofA US High Yield OAS history) ─
+// The composite-weight driver. Numeric and self-updating — no human-maintained
+// constant. Level in basis points, the change over 90 CALENDAR days measured
+// from the latest observation (the velocity leg: a normal level arrived at fast
+// is stress), and the 5-observation change for the tactical read. FRED publishes
+// the series in PERCENT; everything here is converted to bp.
+function jpmCreditRegime(oasBp, change90dBp) {
+  if (oasBp == null || !Number.isFinite(oasBp) || !(oasBp > 0)) {
+    return { credit_regime: null, regime_trigger: null, driver_missing: true };
+  }
+  const byLevel = oasBp > JPM_REGIME_STRESS_MIN_BP;
+  const byVelocity = change90dBp != null && Number.isFinite(change90dBp) && change90dBp >= JPM_REGIME_VELOCITY_BP;
+  if (byLevel || byVelocity) {
+    return { credit_regime: "stress", regime_trigger: byLevel && byVelocity ? "both" : byLevel ? "level" : "velocity", driver_missing: false };
+  }
+  return { credit_regime: oasBp < JPM_REGIME_BENIGN_MAX_BP ? "benign" : "normal", regime_trigger: null, driver_missing: false };
+}
+
+// obs: [{ date, value (percent) }] ascending. The 90-day anchor is the latest
+// observation on or before (last date − 90d); if the series has a hole there
+// wider than the slack, the velocity leg is reported missing rather than
+// measured against the wrong date.
+function jpmOasHistory(obs, todayISO) {
+  const last = obs.length ? obs[obs.length - 1] : null;
+  if (!last) return null;
+  const bp = v => Math.round(v * 100);
+  const target = jpmAddDaysISO(last.date, -JPM_REGIME_VELOCITY_DAYS);
+  let anchor = null;
+  for (const o of obs) { if (o.date <= target) anchor = o; else break; }
+  if (anchor && jpmDaysBetween(anchor.date, target) > JPM_OAS_ANCHOR_SLACK_DAYS) anchor = null;
+  const fiveBack = obs.length >= 6 ? obs[obs.length - 6] : null;
+  const ageDays = jpmDaysBetween(last.date, todayISO);
+  return {
+    hy_oas_bp:            bp(last.value),
+    hy_oas_date:          last.date,
+    hy_oas_age_days:      ageDays,
+    hy_oas_stale:         ageDays > JPM_OAS_STALE_DAYS,
+    hy_oas_5d_change_bp:  fiveBack ? bp(last.value) - bp(fiveBack.value) : null,
+    hy_oas_90d_ago_bp:    anchor ? bp(anchor.value) : null,
+    hy_oas_90d_ago_date:  anchor ? anchor.date : null,
+    hy_oas_90d_change_bp: anchor ? bp(last.value) - bp(anchor.value) : null,
+  };
+}
+
+async function fetchJPMCreditRegime(now = new Date()) {
+  if (!FRED_KEY) {
+    console.log("  [JPM-CREDIT] No FRED key — credit regime falls back to the base triple (driver missing)");
+    return null;
+  }
+  const todayISO = now.toISOString().split("T")[0];
+  const start = jpmAddDaysISO(todayISO, -140);
+  const data = await fetchJSON(
+    `https://api.stlouisfed.org/fred/series/observations?series_id=BAMLH0A0HYM2&observation_start=${start}&api_key=${FRED_KEY}&file_type=json`,
+    "FRED hy_oas history"
+  );
+  const obs = (data?.observations || [])
+    .filter(o => o.value && o.value !== ".")
+    .map(o => ({ date: o.date, value: +parseFloat(o.value) }))
+    .filter(o => Number.isFinite(o.value))
+    .sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+  const h = jpmOasHistory(obs, todayISO);
+  if (!h) {
+    console.log("  [JPM-CREDIT] ✗ No HY OAS history — the level falls back to the macro stage's reading; the 90-day velocity leg is missing");
+    return null;
+  }
+  const chg = h.hy_oas_90d_change_bp;
+  console.log(`  [JPM-CREDIT] ✓ HY OAS ${h.hy_oas_bp}bp (${h.hy_oas_date}, ${h.hy_oas_age_days}d old${h.hy_oas_stale ? " — STALE" : ""}) | 90d ago ${h.hy_oas_90d_ago_bp ?? "—"}bp (${h.hy_oas_90d_ago_date ?? "no anchor"}) → Δ ${chg != null ? (chg >= 0 ? "+" : "") + chg + "bp" : "—"} | 5d Δ ${h.hy_oas_5d_change_bp != null ? (h.hy_oas_5d_change_bp >= 0 ? "+" : "") + h.hy_oas_5d_change_bp + "bp" : "—"}`);
+  return h;
+}
+
+// ─── STAGE 3q: JPM PEER-MEDIAN HISTORICAL RETURNS (v4.22) ───────────────────
+// A NEW pattern for this file: neither a twin (MA/V, MLM/VMC, CVX/XOM) nor a
+// weighted cohort (MLM, UBER). No bank shares JPM's mix, so the benchmark is the
+// MEDIAN of BAC / WFC / C / GS / MS — one peer's bad event cannot move it — and
+// it needs 3 of the 5 or it is null.
+//   • peer_spread_30d_pp = JPM 30d − peer-median 30d.
+//   • ★ THE SPREAD DRIFTS. JPM has out-returned the group for years, so a raw
+//     "lagging by Npp" rule is wrong on this name. The read is the spread less
+//     its own trailing mean, in trailing standard deviations: a year of rolling
+//     30-session spreads (date-aligned on JPM's calendar, the current
+//     observation excluded from its own baseline) supplies both.
+//     peer_spread_z ≤ −1.5 = setup, ≤ −2.0 = strong. The observations overlap,
+//     so the SD is a scale for the level of the spread, not a significance test.
+//   • Fewer than 126 rolling observations → no mean / SD. The drift is then
+//     estimated as one-twelfth of the 1-year return spread and the read is
+//     INDICATIVE only (drift-adjusted spread ≤ −5pp), labelled as such.
+//   • kbwb_vs_spy_30d_pp = bank factor bid (±2pp bands).
+// A sector-wide drawdown with no dislocation is beta, not a setup.
+function jpmPeerStats(bars) {
+  const r3 = v => (v == null || !Number.isFinite(v) ? null : +v.toFixed(3));
+  const maps = {};
+  for (const [sym, b] of Object.entries(bars || {})) {
+    const m = new Map();
+    (b?.dates || []).forEach((d, i) => m.set(d, b.closes[i]));
+    maps[sym] = m;
+  }
+  const spine = bars?.JPM?.dates || [];
+  const last = spine.length - 1;
+  // Return over n sessions ending at spine index i, both closes read by DATE.
+  const retAt = (sym, i, n) => {
+    if (i < 0 || i - n < 0 || !maps[sym]) return null;
+    const c1 = maps[sym].get(spine[i]);
+    const c0 = maps[sym].get(spine[i - n]);
+    return c1 > 0 && c0 > 0 ? (c1 / c0 - 1) * 100 : null;
+  };
+
+  const jpm30 = r3(retAt("JPM", last, JPM_RETURN_SESSIONS));
+  const peers30 = {};
+  for (const p of JPM_PEERS) peers30[p] = r3(retAt(p, last, JPM_RETURN_SESSIONS));
+  const med30 = jpmPeerMedian(Object.values(peers30));
+  const spreadPp = jpm30 != null && med30.value != null ? +(jpm30 - med30.value).toFixed(2) : null;
+
+  // A year of rolling spreads, excluding the current observation.
+  const history = [];
+  for (let i = JPM_RETURN_SESSIONS; i < last; i++) {
+    const j = retAt("JPM", i, JPM_RETURN_SESSIONS);
+    if (j == null) continue;
+    const ps = JPM_PEERS.map(p => retAt(p, i, JPM_RETURN_SESSIONS)).filter(v => v != null);
+    if (ps.length < JPM_PEER_MIN_COUNT) continue;
+    history.push(j - jpmMedian(ps));
+  }
+  const window = history.slice(-JPM_YEAR_SESSIONS);
+  let meanPp = null, sdPp = null;
+  if (window.length >= JPM_SPREAD_MIN_OBS) {
+    const mean = window.reduce((s, v) => s + v, 0) / window.length;
+    const variance = window.reduce((s, v) => s + (v - mean) ** 2, 0) / (window.length - 1);
+    meanPp = +mean.toFixed(2);
+    sdPp = +Math.sqrt(variance).toFixed(3);
+  }
+
+  const jpm1y = r3(retAt("JPM", last, JPM_YEAR_SESSIONS));
+  const med1y = jpmPeerMedian(JPM_PEERS.map(p => r3(retAt(p, last, JPM_YEAR_SESSIONS))));
+
+  let driftPp = meanPp, driftBasis = meanPp != null ? "trailing_mean" : null;
+  if (driftPp == null && jpm1y != null && med1y.value != null) {
+    driftPp = +((jpm1y - med1y.value) / 12).toFixed(2);
+    driftBasis = "one_twelfth_of_1y_spread";
+  }
+  const adjPp = spreadPp != null && driftPp != null ? +(spreadPp - driftPp).toFixed(2) : null;
+  const z = adjPp != null && sdPp != null && sdPp > 0 ? +(adjPp / sdPp).toFixed(2) : null;
+  let active = false, strong = false, basis = null;
+  if (z != null) {
+    active = z <= JPM_PEER_Z_SETUP; strong = z <= JPM_PEER_Z_STRONG; basis = "z_score";
+  } else if (adjPp != null) {
+    active = adjPp <= -JPM_PEER_ADJ_FALLBACK_PP; basis = "drift_adjusted_fallback";
+  }
+
+  return {
+    jpm_30d_return_pct:         jpm30,
+    bac_30d_return_pct:         peers30.BAC,
+    wfc_30d_return_pct:         peers30.WFC,
+    c_30d_return_pct:           peers30.C,
+    gs_30d_return_pct:          peers30.GS,
+    ms_30d_return_pct:          peers30.MS,
+    peer_median_30d_return_pct: med30.value,
+    peers_available:            med30.n,
+    peer_spread_30d_pp:         spreadPp,
+    jpm_1y_return_pct:          jpm1y,
+    peer_median_1y_return_pct:  med1y.value,
+    peer_spread_mean_1y_pp:     meanPp,
+    peer_spread_sd_1y_pp:       sdPp,
+    peer_spread_obs:            window.length,
+    peer_spread_drift_pp:       driftPp,
+    peer_spread_drift_basis:    driftBasis,
+    peer_spread_adj_pp:         adjPp,
+    peer_spread_z:              z,
+    peer_dislocation_basis:     basis,
+    peer_dislocation_active:    active,
+    peer_dislocation_strong:    strong,
+  };
+}
+
+async function fetchJPMHistoricalReturns() {
+  if (!ALPACA_KEY || !ALPACA_SECRET) {
+    console.log("  [ALPACA-JPM] No keys — skipping JPM historical returns");
+    return null;
+  }
+
+  console.log("  [ALPACA-JPM] Fetching JPM/BAC/WFC/C/GS/MS (1y) + KBWB/SPY bars for the peer-median dislocation + bank factor...");
+  const end = new Date().toISOString().split("T")[0];
+  const longStart  = new Date(Date.now() - 86400000 * JPM_BARS_LOOKBACK_DAYS).toISOString().split("T")[0];
+  const shortStart = new Date(Date.now() - 86400000 * 60).toISOString().split("T")[0];
+  const requests = [
+    ...["JPM", ...JPM_PEERS].map(sym => ({ sym, start: longStart, limit: 1000 })),
+    ...["KBWB", "SPY"].map(sym => ({ sym, start: shortStart, limit: 60 })),
+  ];
+  const bars = {};
+
+  for (const { sym, start, limit } of requests) {
+    try {
+      const resp = await alpacaBarsFetch(
+        `https://data.alpaca.markets/v2/stocks/${sym}/bars?timeframe=1Day&start=${start}&end=${end}&limit=${limit}&adjustment=split&feed=sip`
+      );
+      if (!resp.ok) { console.log(`    ✗ ${sym}: Alpaca ${resp.status}`); continue; }
+      const data = await resp.json();
+      const rows = data.bars || [];
+      if (rows.length < 31) { console.log(`    ✗ ${sym}: only ${rows.length} bars (need 31+)`); continue; }
+      bars[sym] = { dates: rows.map(b => (b.t || "").slice(0, 10)), closes: rows.map(b => b.c) };
+      console.log(`    ✓ ${sym}: ${rows.length} bars`);
+    } catch (e) {
+      console.log(`    ✗ ${sym}: ${e.message}`);
+    }
+    await sleep(500);
+  }
+
+  const retNDays = (arr, n) => {
+    if (!arr || arr.length < n + 1) return null;
+    const last = arr[arr.length - 1];
+    const ago = arr[arr.length - 1 - n];
+    if (!last || !ago) return null;
+    return +(((last - ago) / ago) * 100).toFixed(3);
+  };
+
+  const stats = jpmPeerStats(bars);
+  const kbwbRet30 = retNDays(bars.KBWB?.closes, 30);
+  const spyRet30  = retNDays(bars.SPY?.closes, 30);
+  const kbwbVsSpyPp = (kbwbRet30 != null && spyRet30 != null) ? +(kbwbRet30 - spyRet30).toFixed(3) : null;
+
+  const result = {
+    ...stats,
+    kbwb_30d_return_pct: kbwbRet30,
+    spy_30d_return_pct:  spyRet30,
+    kbwb_vs_spy_30d_pp:  kbwbVsSpyPp,
+    bank_factor_bid:     kbwbVsSpyPp == null ? null : kbwbVsSpyPp > JPM_BANK_FACTOR_PP ? "active" : kbwbVsSpyPp < -JPM_BANK_FACTOR_PP ? "absent" : "neutral",
+  };
+
+  const sp = stats.peer_spread_30d_pp;
+  const spreadStr = sp == null ? `— (${stats.peers_available}/5 peers)`
+    : `${sp >= 0 ? "+" : ""}${sp}pp vs ${stats.peers_available}-peer median ${stats.peer_median_30d_return_pct}%`;
+  const zStr = stats.peer_spread_z != null
+    ? `z ${stats.peer_spread_z} (mean ${stats.peer_spread_mean_1y_pp}pp, SD ${stats.peer_spread_sd_1y_pp}pp, ${stats.peer_spread_obs} obs)${stats.peer_dislocation_strong ? " [STRONG DISLOCATION]" : stats.peer_dislocation_active ? " [DISLOCATION — setup absent a JPM-specific event]" : ""}`
+    : stats.peer_spread_adj_pp != null
+      ? `no SD (${stats.peer_spread_obs} obs) — drift-adjusted ${stats.peer_spread_adj_pp}pp on ${stats.peer_spread_drift_basis}${stats.peer_dislocation_active ? " [INDICATIVE dislocation]" : ""}`
+      : "—";
+  const bidStr = kbwbVsSpyPp == null ? "—" : `${kbwbVsSpyPp >= 0 ? "+" : ""}${kbwbVsSpyPp}pp (${result.bank_factor_bid})`;
+  console.log(`  [ALPACA-JPM] ✓ JPM 30d=${stats.jpm_30d_return_pct != null ? (stats.jpm_30d_return_pct >= 0 ? "+" : "") + stats.jpm_30d_return_pct + "%" : "—"} | spread: ${spreadStr} | ${zStr} | KBWB−SPY: ${bidStr}`);
+  return result;
+}
+
+// ─── STAGE 3r: TANGIBLE BOOK (SEC EDGAR XBRL company facts — JPM + 5 peers) ──
+// The denominator the whole JPM model rests on, computed from the filings so
+// that it is never an LLM guess (an LLM-sourced tangible book fails the return
+// gate closed every day). One call per bank to data.sec.gov's companyfacts API:
+//   tangible common equity = stockholders' equity − preferred stock − goodwill
+//                            − other intangibles          (period-end, as tagged)
+//   per share              = ÷ period-end common shares
+// ★ ANCHOR RECONCILIATION. Each bank's own tangible book per share differs from
+//   that arithmetic by a definitional item XBRL does not carry — JPM, BAC and
+//   WFC add back deferred tax liabilities on goodwill and intangibles; GS
+//   divides by basic shares including RSUs; C's tagged intangibles include
+//   MSRs. So the arithmetic is run at the ANCHOR period (2026-09-30) and
+//   compared with the figure each bank reported for it:
+//     residual = reported per share × shares − tagged tangible common equity
+//   |residual| within tolerance of tangible common equity (JPM 2%, peers 6% —
+//   GS's share basis alone is ~4–5%) → RECONCILED, source "pipeline_edgar".
+//   The residual is then carried in DOLLARS to the latest filed period, using
+//   the SAME tags the anchor used — so the output equals the reported figure at
+//   the anchor and rolls forward on filed components afterwards, on each bank's
+//   own definition. Outside tolerance → "pipeline_edgar_unreconciled", the
+//   reconciled per-share value is NULL (the raw arithmetic is kept for the
+//   record), JPM's buy side fails closed downstream and a peer drops out of
+//   the median. A wrong tag, a wrong CIK or a missed preferred line all land
+//   here: none of them survives a 2–6% check.
+//   The anchors validate the METHOD and need no per-print upkeep; the latest
+//   period comes from EDGAR. Other intangibles are the one optional component:
+//   small at every bank, and if untagged at the anchor they are absorbed by the
+//   residual (and left out at the latest period too, for consistency).
+// ★ SEC FAIR ACCESS. data.sec.gov refuses undeclared automated tools with 403.
+//   The agent string comes from the RLD_USER_AGENT repository secret — the one
+//   risk-language-diff.mjs has used since its v1.5 — which daily-signal.yml
+//   must pass to this step. Without it every bank logs a 403, the block is
+//   emitted null and JPM's strategic buy side stays closed. Six calls a run,
+//   500ms apart, one retry on 429 / 5xx.
+const JPM_SEC_USER_AGENT     = process.env.RLD_USER_AGENT || "drnick69-portfolio-signals research bot (https://github.com/drnick69/portfolio-signals)";
+const JPM_SEC_UA_HAS_CONTACT = /\S+@\S+\.\S+/.test(JPM_SEC_USER_AGENT);
+const JPM_SEC_FORMS          = new Set(["10-Q", "10-K", "10-Q/A", "10-K/A"]);
+const JPM_TBV_ANCHOR_PERIOD_END = "2026-09-30";
+// anchorTbvps = tangible book value per share as REPORTED by each bank for the
+// anchor period (Q3 2026 releases). nameRe guards the CIK: the payload's
+// entityName must match or the bank is dropped.
+const JPM_BANKS = [
+  { symbol: "JPM", cik: 19617,  nameRe: /jpmorgan chase/i,  anchorTbvps: 112.64, tolerancePct: 2 },
+  { symbol: "BAC", cik: 70858,  nameRe: /bank of america/i, anchorTbvps: 29.14,  tolerancePct: 6 },
+  { symbol: "WFC", cik: 72971,  nameRe: /wells fargo/i,     anchorTbvps: 44.46,  tolerancePct: 6 },
+  { symbol: "C",   cik: 831001, nameRe: /citigroup/i,       anchorTbvps: 101.59, tolerancePct: 6 },
+  { symbol: "GS",  cik: 886982, nameRe: /goldman sachs/i,   anchorTbvps: 372.64, tolerancePct: 6 },
+  { symbol: "MS",  cik: 895421, nameRe: /morgan stanley/i,  anchorTbvps: 53.96,  tolerancePct: 6 },
+];
+// Candidate tags, in order of preference, as [taxonomy, tag].
+const JPM_XBRL = {
+  equity:         [["us-gaap", "StockholdersEquity"]],
+  preferred:      [["us-gaap", "PreferredStockValue"], ["us-gaap", "PreferredStockValueOutstanding"], ["us-gaap", "PreferredStockIncludingAdditionalPaidInCapitalNetOfDiscount"]],
+  goodwill:       [["us-gaap", "Goodwill"]],
+  intangibles:    [["us-gaap", "IntangibleAssetsNetExcludingGoodwill"], ["us-gaap", "OtherIntangibleAssetsNet"], ["us-gaap", "FiniteLivedIntangibleAssetsNet"]],
+  shares:         [["us-gaap", "CommonStockSharesOutstanding"]],
+  sharesIssued:   [["us-gaap", "CommonStockSharesIssued"]],
+  sharesTreasury: [["us-gaap", "TreasuryStockCommonShares"], ["us-gaap", "TreasuryStockShares"]],
+  sharesCover:    [["dei", "EntityCommonStockSharesOutstanding"]],
+};
+const JPM_XBRL_DISCOVER_RE = /Intangible|Goodwill|PreferredStock|StockholdersEquity|SharesOutstanding|SharesIssued|TreasuryStock.*Shares/;
+
+async function jpmSecFetchJSON(url, label) {
+  for (let attempt = 1; attempt <= 2; attempt++) {
+    let retryable = true;
+    try {
+      const resp = await fetch(url, { headers: { "User-Agent": JPM_SEC_USER_AGENT, "Accept-Encoding": "gzip, deflate" } });
+      if (resp.ok) return await resp.json();
+      retryable = resp.status === 429 || resp.status >= 500;
+      console.error(`    [${label}] ${resp.status} ${resp.statusText}${retryable && attempt === 1 ? " — retrying once" : ""}`);
+    } catch (e) {
+      console.error(`    [${label}] ${e.message}${attempt === 1 ? " — retrying once" : ""}`);
+    }
+    if (!retryable) return null;
+    if (attempt === 1) await sleep(2000);
+  }
+  return null;
+}
+
+// The instant fact for one of the candidate tags at an exact period end, from a
+// 10-Q / 10-K; when several filings carry it, the most recently filed wins.
+function jpmXbrlFact(payload, candidates, unit, periodEnd) {
+  for (const [tax, tag] of candidates) {
+    const arr = payload?.facts?.[tax]?.[tag]?.units?.[unit];
+    if (!Array.isArray(arr)) continue;
+    const hits = arr.filter(f => f && f.end === periodEnd && !f.start && JPM_SEC_FORMS.has(f.form) && Number.isFinite(f.val));
+    if (!hits.length) continue;
+    hits.sort((a, b) => (a.filed < b.filed ? 1 : a.filed > b.filed ? -1 : 0));
+    return { val: hits[0].val, pair: [tax, tag], tag: `${tax}:${tag}`, filed: hits[0].filed || null, form: hits[0].form };
+  }
+  return null;
+}
+
+// Period-end common shares. Preference: the tagged outstanding count; issued
+// less treasury; the cover-page count (dated a few weeks after the period end —
+// the nearest dated within 70 days). `basis` pins one method, so the latest
+// period is always counted the way the anchor was.
+function jpmSharesAt(payload, periodEnd, basis = null) {
+  const methods = {
+    outstanding: () => {
+      const f = jpmXbrlFact(payload, JPM_XBRL.shares, "shares", periodEnd);
+      return f ? { val: f.val, basis: "outstanding", tag: f.tag } : null;
+    },
+    issued_less_treasury: () => {
+      const i = jpmXbrlFact(payload, JPM_XBRL.sharesIssued, "shares", periodEnd);
+      const t = jpmXbrlFact(payload, JPM_XBRL.sharesTreasury, "shares", periodEnd);
+      return i && t && i.val > t.val ? { val: i.val - t.val, basis: "issued_less_treasury", tag: `${i.tag} − ${t.tag}` } : null;
+    },
+    cover_page: () => {
+      const [tax, tag] = JPM_XBRL.sharesCover[0];
+      const limit = jpmAddDaysISO(periodEnd, 70);
+      const hits = (payload?.facts?.[tax]?.[tag]?.units?.shares || [])
+        .filter(f => f && f.end > periodEnd && f.end <= limit && JPM_SEC_FORMS.has(f.form) && Number.isFinite(f.val))
+        .sort((a, b) => (a.end < b.end ? -1 : a.end > b.end ? 1 : 0));
+      return hits.length ? { val: hits[0].val, basis: "cover_page", tag: `${tax}:${tag} @${hits[0].end}` } : null;
+    },
+  };
+  if (basis) return methods[basis] ? methods[basis]() : null;
+  return methods.outstanding() || methods.issued_less_treasury() || methods.cover_page();
+}
+
+// Tagged tangible common equity at one period end. With no recipe the tags are
+// discovered from the candidate lists; with a recipe (the anchor's) every
+// component must come from the same tag, or it is reported missing.
+function jpmTceAt(payload, periodEnd, recipe = null) {
+  const pick = key => jpmXbrlFact(payload, recipe ? (recipe[key] ? [recipe[key]] : []) : JPM_XBRL[key], "USD", periodEnd);
+  const equity = pick("equity"), preferred = pick("preferred"), goodwill = pick("goodwill"), intangibles = pick("intangibles");
+  const shares = jpmSharesAt(payload, periodEnd, recipe ? recipe.sharesBasis : null);
+  const missing = [];
+  if (!equity) missing.push("equity");
+  if (!preferred) missing.push("preferred");
+  if (!goodwill) missing.push("goodwill");
+  if (recipe && recipe.intangibles && !intangibles) missing.push("intangibles");
+  if (!shares) missing.push("shares");
+  if (missing.length) return { ok: false, missing };
+  const tce = equity.val - preferred.val - goodwill.val - (intangibles ? intangibles.val : 0);
+  const filedDates = [equity, preferred, goodwill, intangibles].filter(Boolean).map(f => f.filed).filter(Boolean).sort();
+  return {
+    ok: true, missing, tce, equity, preferred, goodwill, intangibles, shares,
+    filed: filedDates.length ? filedDates[filedDates.length - 1] : null,
+    form: equity.form,
+    recipe: { equity: equity.pair, preferred: preferred.pair, goodwill: goodwill.pair, intangibles: intangibles ? intangibles.pair : null, sharesBasis: shares.basis },
+  };
+}
+
+// us-gaap tags with an instant fact at the period that look relevant — logged
+// when a component cannot be found, so the fix is one candidate-list entry.
+function jpmXbrlDiscover(payload, periodEnd) {
+  const out = [];
+  for (const [tag, node] of Object.entries(payload?.facts?.["us-gaap"] || {})) {
+    if (!JPM_XBRL_DISCOVER_RE.test(tag)) continue;
+    for (const [unit, arr] of Object.entries(node?.units || {})) {
+      const hit = (arr || []).find(f => f && f.end === periodEnd && !f.start && Number.isFinite(f.val));
+      if (hit) { out.push(`${tag}=${unit === "USD" ? (hit.val / 1e9).toFixed(1) + "B" : hit.val}`); break; }
+    }
+  }
+  return out.slice(0, 30);
+}
+
+// One bank's tangible book from its companyfacts payload. Pure — no I/O.
+function jpmTangibleBook(bank, payload, todayISO) {
+  const A = JPM_TBV_ANCHOR_PERIOD_END;
+  const fail = (reason, extra = {}) => ({
+    symbol: bank.symbol, cik: bank.cik, entity_name: payload?.entityName ?? null,
+    source: null, tbv_per_share: null, tbv_per_share_xbrl: null, period_end: null, reason, ...extra,
+  });
+  if (!payload?.facts) return fail("no_companyfacts");
+  if (!payload.entityName || !bank.nameRe.test(payload.entityName)) return fail("identity_mismatch");
+
+  const anchor = jpmTceAt(payload, A);
+  if (!anchor.ok) return fail(`anchor_incomplete (${anchor.missing.join(", ")})`, { discovered: jpmXbrlDiscover(payload, A) });
+  if (!jpmInBand(anchor.shares.val, JPM_SHARES_BAND) || !(anchor.tce > 0)) return fail("anchor_out_of_band", { discovered: jpmXbrlDiscover(payload, A) });
+
+  const residual = bank.anchorTbvps * anchor.shares.val - anchor.tce;
+  const residualPct = +((residual / anchor.tce) * 100).toFixed(2);
+  const reconciled = Math.abs(residualPct) <= bank.tolerancePct;
+
+  // Latest filed period after the anchor, on the anchor's recipe. A period
+  // whose components are incomplete is skipped (and recorded), not guessed.
+  const [eqTax, eqTag] = anchor.recipe.equity;
+  const laterEnds = [...new Set((payload.facts?.[eqTax]?.[eqTag]?.units?.USD || [])
+    .filter(f => f && !f.start && JPM_SEC_FORMS.has(f.form) && f.end > A)
+    .map(f => f.end))].sort().reverse();
+  let cur = anchor, periodEnd = A;
+  const skipped = [];
+  for (const E of laterEnds.slice(0, 3)) {
+    const t = jpmTceAt(payload, E, anchor.recipe);
+    if (t.ok && jpmInBand(t.shares.val, JPM_SHARES_BAND) && t.tce > 0) { cur = t; periodEnd = E; break; }
+    skipped.push(`${E}: ${t.ok ? "out of band" : t.missing.join(", ")}`);
+  }
+
+  const b = v => +(v / 1e9).toFixed(3);
+  const ageDays = jpmDaysBetween(periodEnd, todayISO);
+  return {
+    symbol: bank.symbol, cik: bank.cik, entity_name: payload.entityName,
+    source: reconciled ? "pipeline_edgar" : "pipeline_edgar_unreconciled",
+    tbv_per_share: reconciled ? +((cur.tce + residual) / cur.shares.val).toFixed(2) : null,
+    tbv_per_share_xbrl: +(cur.tce / cur.shares.val).toFixed(2),
+    period_end: periodEnd,
+    period_is_anchor: periodEnd === A,
+    age_days: ageDays,
+    stale: ageDays > JPM_TBV_STALE_DAYS,
+    filed: cur.filed,
+    form: cur.form,
+    common_equity_busd: b(cur.equity.val - cur.preferred.val),
+    preferred_busd: b(cur.preferred.val),
+    goodwill_busd: b(cur.goodwill.val),
+    other_intangibles_busd: cur.intangibles ? b(cur.intangibles.val) : null,
+    reconciling_residual_busd: reconciled ? b(residual) : null,
+    common_shares_period_end_b: +(cur.shares.val / 1e9).toFixed(4),
+    shares_basis: cur.shares.basis,
+    tags: {
+      equity: cur.equity.tag, preferred: cur.preferred.tag, goodwill: cur.goodwill.tag,
+      intangibles: cur.intangibles ? cur.intangibles.tag : null, shares: cur.shares.tag,
+    },
+    anchor: {
+      period_end: A,
+      tbvps_reported: bank.anchorTbvps,
+      tbvps_xbrl: +(anchor.tce / anchor.shares.val).toFixed(2),
+      residual_busd: b(residual),
+      residual_pct_of_tce: residualPct,
+      tolerance_pct: bank.tolerancePct,
+      reconciled,
+    },
+    skipped_periods: skipped,
+    reason: reconciled ? null : "anchor_outside_tolerance",
+    ...(reconciled && anchor.intangibles ? {} : { discovered: jpmXbrlDiscover(payload, A) }),
+  };
+}
+
+async function fetchJPMTangibleBook(now = new Date()) {
+  const todayISO = now.toISOString().split("T")[0];
+  if (!JPM_SEC_UA_HAS_CONTACT) {
+    console.log("  [JPM-TBV] ⚠ RLD_USER_AGENT is not set for this step — SEC refuses undeclared automated tools with HTTP 403.");
+    console.log("  [JPM-TBV] ⚠ Pass the repository secret in daily-signal.yml (Fetch Market Data → env). Until then JPM's tangible book is null and its strategic buy side stays closed.");
+  }
+  const out = {};
+  for (const bank of JPM_BANKS) {
+    const payload = await jpmSecFetchJSON(
+      `https://data.sec.gov/api/xbrl/companyfacts/CIK${String(bank.cik).padStart(10, "0")}.json`,
+      `EDGAR companyfacts ${bank.symbol}`
+    );
+    const r = jpmTangibleBook(bank, payload, todayISO);
+    out[bank.symbol] = r;
+    if (r.source == null) {
+      console.log(`  [JPM-TBV] ✗ ${bank.symbol}: ${r.reason}${r.entity_name ? ` (entity "${r.entity_name}")` : ""} — emitted null`);
+    } else {
+      const a = r.anchor;
+      console.log(`  [JPM-TBV] ${r.source === "pipeline_edgar" ? "✓" : "✗"} ${bank.symbol}: ${r.tbv_per_share != null ? "$" + r.tbv_per_share : "—"} @${r.period_end} (${r.form}${r.filed ? " filed " + r.filed : ""}${r.stale ? ", STALE " + r.age_days + "d" : ""}) | CE ${r.common_equity_busd} − GW ${r.goodwill_busd} − OI ${r.other_intangibles_busd ?? "untagged"}${r.reconciling_residual_busd != null ? ` ${r.reconciling_residual_busd >= 0 ? "+" : "−"} residual ${Math.abs(r.reconciling_residual_busd)}` : ""} ($B) / ${r.common_shares_period_end_b}B sh [${r.shares_basis}] | anchor ${a.period_end}: XBRL $${a.tbvps_xbrl} vs reported $${a.tbvps_reported} → residual ${a.residual_pct_of_tce >= 0 ? "+" : ""}${a.residual_pct_of_tce}% of TCE (tol ${a.tolerance_pct}%) ${a.reconciled ? "RECONCILED" : "UNRECONCILED — per-share value withheld"}`);
+      if (r.skipped_periods.length) console.log(`  [JPM-TBV]   ${bank.symbol} later periods skipped: ${r.skipped_periods.join(" | ")}`);
+    }
+    if (r.discovered?.length) console.log(`  [JPM-TBV]   ${bank.symbol} tags with a ${JPM_TBV_ANCHOR_PERIOD_END} fact: ${r.discovered.join(", ")}`);
+    await sleep(500);
+  }
+  const okCount = Object.values(out).filter(r => r.source === "pipeline_edgar").length;
+  console.log(`  [JPM-TBV] ${okCount}/${JPM_BANKS.length} reconciled${out.JPM?.source === "pipeline_edgar" ? "" : " — ✗ JPM NOT among them: the return gate fails the buy side CLOSED downstream"}`);
+  return out;
+}
+
 // ─── STAGE 3: FRED MACRO ────────────────────────────────────────────────────
 async function fetchMacro() {
   if (!FRED_KEY) return {};
@@ -2643,10 +3175,6 @@ async function main() {
   console.log("\n─── STAGE 3f: TMO HISTORICAL RETURNS (Alpaca) ───");
   const tmoHistReturns = await fetchTMOHistoricalReturns();
 
-  // Stage 3g: NOW cohort historical returns (Alpaca — SaaS rotation + IGV factor)
-  console.log("\n─── STAGE 3g: NOW COHORT HISTORICAL RETURNS (Alpaca) ───");
-  const nowHistReturns = await fetchNOWHistoricalReturns();
-
   // Stage 3h: MA twin/duopoly historical returns (Alpaca — twin spread + fear regime)
   console.log("\n─── STAGE 3h: MA TWIN/DUOPOLY HISTORICAL RETURNS (Alpaca) ───");
   const maHistReturns = await fetchMAHistoricalReturns();
@@ -2678,6 +3206,18 @@ async function main() {
   // Stage 3o: NVDA capex coverage (Finnhub as-reported XBRL — big-four TTM OCF + capex)
   console.log("\n─── STAGE 3o: NVDA CAPEX COVERAGE (Finnhub as-reported financials) ───");
   const nvdaCoverage = await fetchNVDACapexCoverage();
+
+  // Stage 3p: JPM credit regime (FRED — HY OAS history: level + 90-day velocity)
+  console.log("\n─── STAGE 3p: JPM CREDIT REGIME (FRED HY OAS history) ───");
+  const jpmCredit = await fetchJPMCreditRegime();
+
+  // Stage 3q: JPM peer-median historical returns (Alpaca — drift-adjusted dislocation + KBWB factor)
+  console.log("\n─── STAGE 3q: JPM PEER-MEDIAN HISTORICAL RETURNS (Alpaca) ───");
+  const jpmHistReturns = await fetchJPMHistoricalReturns();
+
+  // Stage 3r: tangible book (SEC EDGAR companyfacts — JPM + five peers, anchor-reconciled)
+  console.log("\n─── STAGE 3r: TANGIBLE BOOK (SEC EDGAR companyfacts) ───");
+  const jpmBook = await fetchJPMTangibleBook();
 
   // ─── ASSEMBLE + VALIDATE ────────────────────────────────────────────────────
   const output = {};
@@ -3184,98 +3724,6 @@ async function main() {
       output.TMO.factor_flow?.qual_vs_spy_30d_pp != null ? "QUAL" : null,
     ].filter(Boolean);
     console.log(`  TMO v1 sourced: ${tmoCoverage.length > 0 ? tmoCoverage.join(", ") : "(none)"} | pending external data: organic growth, bioprocessing phase, op/FCF margin, EPS revs, forward PE, peer commentary (Sartorius/Repligen)`);
-  }
-
-  // ── NEW v4.13: NOW cohort valuation (vs CRM + WDAY + ADBE) ───────────
-  // AI workflow quality compounder, analogous to MSFT's mega-cap cohort pattern,
-  // tuned for premium-SaaS multiple math.
-  // ★ CRITICAL: NOW carries 80-120% premium to CRM/WDAY/ADBE as the BASELINE
-  //   (higher growth + higher quality). This is structural, not a warning.
-  //   The flag is direction of change, not absolute level.
-  //   Premium <60% = unusual discount = buy; >150% = stretched.
-  if (output.NOW) {
-    const nowPE = output.NOW.valuation?.trailingPE;
-    const crmPE = auxQuotes.CRM?.pe;
-    const wdayPE = auxQuotes.WDAY?.pe;
-    const adbePE = auxQuotes.ADBE?.pe;
-    const cohortPEs = [crmPE, wdayPE, adbePE].filter(p => p != null && p > 0);
-
-    if (nowPE && cohortPEs.length > 0) {
-      const cohortAvg = cohortPEs.reduce((a, b) => a + b, 0) / cohortPEs.length;
-      const premiumPct = +(((nowPE - cohortAvg) / cohortAvg) * 100).toFixed(2);
-
-      output.NOW.cohort_valuation = {
-        now_pe: nowPE,
-        crm_pe: crmPE ?? null,
-        wday_pe: wdayPE ?? null,
-        adbe_pe: adbePE ?? null,
-        cohort_avg_pe: +cohortAvg.toFixed(2),
-        premium_pct: premiumPct,
-        cohort_count: cohortPEs.length,
-      };
-
-      const zone = premiumPct < 60 ? "UNUSUAL DISCOUNT (BUY)"
-        : premiumPct < 80 ? "BELOW NORMAL PREMIUM (BUY-leaning)"
-        : premiumPct < 120 ? "NORMAL PREMIUM"
-        : premiumPct < 150 ? "ABOVE NORMAL PREMIUM"
-        : "STRETCHED (TRIM)";
-      console.log(`  NOW cohort-valuation: NOW ${nowPE}x | CRM ${crmPE ?? "—"}x | WDAY ${wdayPE ?? "—"}x | ADBE ${adbePE ?? "—"}x | cohort avg ${cohortAvg.toFixed(1)}x | premium ${premiumPct >= 0 ? "+" : ""}${premiumPct}% (${zone})`);
-    } else {
-      const reason = !nowPE ? "no NOW P/E" : "no cohort P/E (CRM/WDAY/ADBE unavailable)";
-      console.log(`  NOW cohort-valuation: skipped (${reason})`);
-    }
-
-    // ── NOW cohort-relative (rotation pressure: 30d return spread) ─────
-    if (nowHistReturns) {
-      output.NOW.cohort_relative = {
-        now_30d_return_pct:        nowHistReturns.now_30d_return_pct,
-        crm_30d_return_pct:        nowHistReturns.crm_30d_return_pct,
-        wday_30d_return_pct:       nowHistReturns.wday_30d_return_pct,
-        adbe_30d_return_pct:       nowHistReturns.adbe_30d_return_pct,
-        cohort_avg_30d_return_pct: nowHistReturns.cohort_avg_30d_return_pct,
-        rotation_pressure_pp:      nowHistReturns.rotation_pressure_pp,
-        rotation_pressure_active:  nowHistReturns.rotation_pressure_active,
-        cohort_count:              nowHistReturns.cohort_count,
-      };
-
-      const rp = nowHistReturns.rotation_pressure_pp;
-      const rpStr = rp == null ? "—"
-        : nowHistReturns.rotation_pressure_active ? `NOW lagging cohort by ${(-rp).toFixed(1)}pp/30d (ROTATION PRESSURE ACTIVE — buy setup, capital flowing to higher-beta AI/SaaS)`
-        : rp < 0 ? `NOW lagging cohort by ${(-rp).toFixed(1)}pp/30d (mild)`
-        : `NOW leading cohort by ${rp.toFixed(1)}pp/30d`;
-      console.log(`  NOW cohort-relative: ${rpStr}`);
-
-      // factor_flow: IGV vs SPY 30d (software sector bid)
-      output.NOW.factor_flow = {
-        igv_vs_spy_30d_pp:  nowHistReturns.igv_vs_spy_30d_pp,
-        igv_30d_return_pct: nowHistReturns.igv_30d_return_pct,
-        spy_30d_return_pct: nowHistReturns.spy_30d_return_pct,
-      };
-    } else {
-      console.log(`  NOW cohort-relative: skipped (no historical returns)`);
-      output.NOW.factor_flow = { igv_vs_spy_30d_pp: null, igv_30d_return_pct: null, spy_30d_return_pct: null };
-    }
-
-    // NOW fundamentals — explicit nulls for fields needing earnings disclosure.
-    // LLM web-search prompt sources these as fallback fetch targets.
-    output.NOW.fundamentals.crpo_growth_pct          = null;  // current Remaining Performance Obligations YoY (THE ops metric)
-    output.NOW.fundamentals.subscription_growth_pct  = null;  // total subscription revenue YoY
-    output.NOW.fundamentals.op_margin_pct            = null;  // non-GAAP op margin (overrides generic Finnhub op margin)
-    output.NOW.fundamentals.fcf_margin_pct           = null;  // 10-Q cash flow statement (~32% historical)
-    output.NOW.fundamentals.large_deals_growth_pct   = null;  // $1M+ ACV deal count YoY (enterprise traction read)
-    output.NOW.fundamentals.federal_growth_pct       = null;  // US Federal/Government revenue YoY (secular tailwind)
-    output.NOW.fundamentals.eps_revisions_30d_pct    = null;  // FactSet/Refinitiv consensus EPS delta 30d
-    output.NOW.fundamentals.eps_revisions_90d_pct    = null;  // FactSet/Refinitiv consensus EPS delta 90d
-    output.NOW.fundamentals.ev_sales_current         = null;  // EV/Sales (premium SaaS primary valuation lens)
-    output.NOW.fundamentals.now_assist_traction      = null;  // categorical: strong/moderate/early/unclear (LLM)
-    output.NOW.fundamentals.ai_agent_platform_status = null;  // categorical: structural_moat/stable/uncertain/deteriorating (LLM)
-
-    const nowCoverage = [
-      output.NOW.cohort_valuation ? "cohort-PE" : null,
-      output.NOW.cohort_relative?.rotation_pressure_pp != null ? "rotation" : null,
-      output.NOW.factor_flow?.igv_vs_spy_30d_pp != null ? "IGV" : null,
-    ].filter(Boolean);
-    console.log(`  NOW v1 sourced: ${nowCoverage.length > 0 ? nowCoverage.join(", ") : "(none)"} | pending external data: cRPO growth, subs growth, op/FCF margin, $1M+ deals, federal growth, EV/Sales, forward PE, Now Assist traction, AI Agent Platform status`);
   }
 
   // ── NEW v4.14: MA twin valuation + duopoly fear regime (vs V) ─────────
@@ -4425,6 +4873,302 @@ async function main() {
     }
   }
 
+  // ─── JPM (v4.22) — credit regime + tangible book + peer-median valuation / dislocation ──
+  // The benchmark is the MEDIAN of BAC / WFC / C / GS / MS — never one bank, and
+  // null below three. KBWB is the factor. Tangible book comes from SEC filings.
+  //
+  // ★★ WHAT IS AND IS NOT SCORED HERE ★★
+  //   Nothing is scored here. This block emits price-to-tangible-book on a
+  //   VERIFIED tangible book (the input to the implied-ROTCE lens), the premium
+  //   to the peer median, the drift-adjusted dislocation and the credit regime.
+  //   The implied ROTCE itself, the premium ZONE (it is conditioned on the ROTCE
+  //   lead and on the regime — a premium that widens because peers collapsed is
+  //   flight to quality, not richness) and the return gate are score-engine's.
+  if (output.JPM) {
+    // ── Credit regime (the composite-weight driver — numeric, from FRED) ─────
+    // Level from the history pull; if that failed, the macro stage's reading
+    // (percent → bp) keeps the level leg alive and only velocity goes missing.
+    const oasBp = jpmCredit?.hy_oas_bp ?? (macro.hy_oas != null ? Math.round(macro.hy_oas * 100) : null);
+    const oasChg90 = jpmCredit?.hy_oas_90d_change_bp ?? null;
+    const regime = jpmCreditRegime(oasBp, oasChg90);
+    output.JPM.credit_regime = {
+      hy_oas_bp:            oasBp,
+      hy_oas_date:          jpmCredit?.hy_oas_date ?? null,
+      hy_oas_stale:         jpmCredit?.hy_oas_stale ?? null,
+      hy_oas_5d_change_bp:  jpmCredit?.hy_oas_5d_change_bp ?? null,
+      hy_oas_90d_ago_bp:    jpmCredit?.hy_oas_90d_ago_bp ?? null,
+      hy_oas_90d_ago_date:  jpmCredit?.hy_oas_90d_ago_date ?? null,
+      hy_oas_90d_change_bp: oasChg90,
+      credit_regime:        regime.credit_regime,
+      regime_trigger:       regime.regime_trigger,
+      driver_missing:       regime.driver_missing,
+      velocity_missing:     !regime.driver_missing && oasChg90 == null,
+      level_source:         jpmCredit ? "fred_history" : oasBp != null ? "fred_macro_stage_level_only" : null,
+      driver_source:        "FRED BAMLH0A0HYM2 (ICE BofA US High Yield OAS)",
+    };
+    if (regime.driver_missing) {
+      console.log(`  JPM credit regime: ✗ NO HY OAS — driver missing; JPM scores on the base triple (20/35/45)`);
+    } else {
+      console.log(`  JPM credit regime: HY OAS ${oasBp}bp, 90d Δ ${oasChg90 != null ? (oasChg90 >= 0 ? "+" : "") + oasChg90 + "bp" : "— (velocity leg MISSING — level only)"} → ${regime.credit_regime.toUpperCase()}${regime.regime_trigger ? ` (trigger: ${regime.regime_trigger})` : ""} | bands <${JPM_REGIME_BENIGN_MAX_BP} benign · ${JPM_REGIME_BENIGN_MAX_BP}–${JPM_REGIME_STRESS_MIN_BP} normal · >${JPM_REGIME_STRESS_MIN_BP} or +${JPM_REGIME_VELOCITY_BP}bp/${JPM_REGIME_VELOCITY_DAYS}d stress`);
+    }
+
+    // ── Tangible book (the flagship lens input — computed from SEC filings) ──
+    // price_to_tbv is emitted only on a reconciled, in-band tangible book.
+    const pTbvOf = (px, book) => {
+      if (!(px > 0) || book?.source !== "pipeline_edgar" || !(book.tbv_per_share > 0)) return null;
+      const v = +(px / book.tbv_per_share).toFixed(3);
+      return jpmInBand(v, JPM_PTBV_BAND) ? v : null;
+    };
+    const jpmTb = jpmBook?.JPM ?? null;
+    const jpmPTbv = pTbvOf(output.JPM.price?.current, jpmTb);
+    const tbvVerified = jpmTb?.source === "pipeline_edgar" && jpmTb.stale === false && jpmPTbv != null;
+    output.JPM.tangible_book = {
+      ...(jpmTb ?? { symbol: "JPM", source: null, tbv_per_share: null, tbv_per_share_xbrl: null, period_end: null, reason: "edgar_unavailable" }),
+      price_to_tbv: jpmPTbv,
+      verified:     tbvVerified,
+    };
+    if (!tbvVerified) {
+      console.log(`  JPM tangible book: ✗ NOT VERIFIED (${jpmTb?.reason ?? (jpmTb?.stale ? "stale period" : jpmTb ? "P/TBV out of band or no price" : "EDGAR unavailable")}) — the return gate fails the buy side CLOSED until it is`);
+    } else {
+      console.log(`  JPM tangible book: $${jpmTb.tbv_per_share} @${jpmTb.period_end} (${jpmTb.source}, ${jpmTb.age_days}d old) → P/TBV ${jpmPTbv}x`);
+    }
+
+    // ── Peer-median P/TBV (strategic, secondary — premium only; zone downstream) ──
+    const peerBooks = {};
+    const peerPTbv = {};
+    for (const p of JPM_PEERS) {
+      const book = jpmBook?.[p] ?? null;
+      const usable = book?.source === "pipeline_edgar" && book.stale === false;
+      peerPTbv[p] = usable ? pTbvOf(auxQuotes[p]?.price, book) : null;
+      peerBooks[p] = {
+        price:         auxQuotes[p]?.price ?? null,
+        tbv_per_share: book?.tbv_per_share ?? null,
+        period_end:    book?.period_end ?? null,
+        source:        book?.source ?? null,
+        stale:         book?.stale ?? null,
+        p_tbv:         peerPTbv[p],
+      };
+    }
+    const medPTbv = jpmPeerMedian(Object.values(peerPTbv));
+    const premiumPct = jpmPTbv != null && medPTbv.value != null && medPTbv.value > 0
+      ? +((jpmPTbv / medPTbv.value - 1) * 100).toFixed(1)
+      : null;
+    output.JPM.cohort_valuation = {
+      jpm_p_tbv:                  jpmPTbv,
+      bac_p_tbv:                  peerPTbv.BAC,
+      wfc_p_tbv:                  peerPTbv.WFC,
+      c_p_tbv:                    peerPTbv.C,
+      gs_p_tbv:                   peerPTbv.GS,
+      ms_p_tbv:                   peerPTbv.MS,
+      peer_median_p_tbv:          medPTbv.value,
+      peers_available:            medPTbv.n,
+      premium_to_peer_median_pct: premiumPct,
+      basis:                      "price / tangible book per share (SEC EDGAR, anchor-reconciled to each bank's reported figure); median of BAC/WFC/C/GS/MS, min 3",
+      peers:                      peerBooks,
+    };
+    console.log(`  JPM peer P/TBV: ${medPTbv.value != null ? `JPM ${jpmPTbv ?? "—"}x vs ${medPTbv.n}-peer median ${medPTbv.value}x${premiumPct != null ? ` = ${premiumPct >= 0 ? "+" : ""}${premiumPct}% premium` : ""} (${JPM_PEERS.map(p => `${p} ${peerPTbv[p] ?? "—"}`).join(" | ")}) — zone is engine territory (ROTCE lead + regime)` : `skipped (${medPTbv.n}/5 peers usable — need ${JPM_PEER_MIN_COUNT})`}`);
+
+    // ── Peer-median dislocation + bank factor ───────────────────────────────
+    if (jpmHistReturns) {
+      output.JPM.cohort_relative = {
+        jpm_30d_return_pct:         jpmHistReturns.jpm_30d_return_pct,
+        bac_30d_return_pct:         jpmHistReturns.bac_30d_return_pct,
+        wfc_30d_return_pct:         jpmHistReturns.wfc_30d_return_pct,
+        c_30d_return_pct:           jpmHistReturns.c_30d_return_pct,
+        gs_30d_return_pct:          jpmHistReturns.gs_30d_return_pct,
+        ms_30d_return_pct:          jpmHistReturns.ms_30d_return_pct,
+        peer_median_30d_return_pct: jpmHistReturns.peer_median_30d_return_pct,
+        peers_available:            jpmHistReturns.peers_available,
+        peer_spread_30d_pp:         jpmHistReturns.peer_spread_30d_pp,
+        jpm_1y_return_pct:          jpmHistReturns.jpm_1y_return_pct,
+        peer_median_1y_return_pct:  jpmHistReturns.peer_median_1y_return_pct,
+        peer_spread_mean_1y_pp:     jpmHistReturns.peer_spread_mean_1y_pp,
+        peer_spread_sd_1y_pp:       jpmHistReturns.peer_spread_sd_1y_pp,
+        peer_spread_obs:            jpmHistReturns.peer_spread_obs,
+        peer_spread_drift_pp:       jpmHistReturns.peer_spread_drift_pp,
+        peer_spread_drift_basis:    jpmHistReturns.peer_spread_drift_basis,
+        peer_spread_adj_pp:         jpmHistReturns.peer_spread_adj_pp,
+        peer_spread_z:              jpmHistReturns.peer_spread_z,
+        peer_dislocation_basis:     jpmHistReturns.peer_dislocation_basis,
+        peer_dislocation_active:    jpmHistReturns.peer_dislocation_active,
+        peer_dislocation_strong:    jpmHistReturns.peer_dislocation_strong,
+      };
+      output.JPM.factor_flow = {
+        kbwb_vs_spy_30d_pp:  jpmHistReturns.kbwb_vs_spy_30d_pp,
+        kbwb_30d_return_pct: jpmHistReturns.kbwb_30d_return_pct,
+        spy_30d_return_pct:  jpmHistReturns.spy_30d_return_pct,
+        bank_factor_bid:     jpmHistReturns.bank_factor_bid,
+      };
+    } else {
+      console.log(`  JPM cohort-relative: skipped (no historical returns)`);
+      output.JPM.cohort_relative = {
+        jpm_30d_return_pct: null, bac_30d_return_pct: null, wfc_30d_return_pct: null, c_30d_return_pct: null, gs_30d_return_pct: null, ms_30d_return_pct: null,
+        peer_median_30d_return_pct: null, peers_available: 0, peer_spread_30d_pp: null, jpm_1y_return_pct: null, peer_median_1y_return_pct: null,
+        peer_spread_mean_1y_pp: null, peer_spread_sd_1y_pp: null, peer_spread_obs: 0, peer_spread_drift_pp: null, peer_spread_drift_basis: null,
+        peer_spread_adj_pp: null, peer_spread_z: null, peer_dislocation_basis: null, peer_dislocation_active: false, peer_dislocation_strong: false,
+      };
+      output.JPM.factor_flow = { kbwb_vs_spy_30d_pp: null, kbwb_30d_return_pct: null, spy_30d_return_pct: null, bank_factor_bid: null };
+    }
+
+    // JPM fundamentals — computed fields first, then explicit nulls for fields
+    // needing earnings disclosure or consensus data. LLM web-search prompt
+    // sources these as fallback fetch targets. Key names match the
+    // jpm-strategy.jsx v1 JSON contract exactly.
+    const mcapM = output.JPM.valuation?.marketCap;
+
+    // ── CREDIT REGIME (computed, non-null when FRED answers) ────────────────
+    output.JPM.fundamentals.hy_oas_bp                  = oasBp;
+    output.JPM.fundamentals.hy_oas_5d_change_bp        = jpmCredit?.hy_oas_5d_change_bp ?? null;
+    output.JPM.fundamentals.hy_oas_90d_change_bp       = oasChg90;
+    output.JPM.fundamentals.hy_oas_90d_anchor          = jpmCredit?.hy_oas_90d_ago_date ? `${jpmCredit.hy_oas_90d_ago_date}: ${jpmCredit.hy_oas_90d_ago_bp}bp` : null;
+    output.JPM.fundamentals.credit_regime              = regime.credit_regime;
+    output.JPM.fundamentals.regime_trigger             = regime.regime_trigger;
+    output.JPM.fundamentals.two_ten_spread_bp          = macro.spread_2s10s ?? null;
+    output.JPM.fundamentals.ten_year_yield_pct         = macro.us10y ?? null;
+    output.JPM.fundamentals.market_cap_busd            = mcapM != null ? +(mcapM / 1000).toFixed(1) : null;  // Finnhub reports $M
+
+    // ── TANGIBLE BOOK (computed from SEC filings; null when unreconciled) ───
+    // ⚠ tbv_per_share is the PIPELINE figure. tbv_per_share_reported stays the
+    // LLM's (the earnings release) — the engine prefers this one when
+    // tbv_source reads "pipeline_edgar".
+    // ⚠ The components reach these contract fields ONLY when reconciled. An
+    // unreconciled set left here would re-derive a per-share value downstream
+    // and pass as verified; it stays in tangible_book, for the record only.
+    const tbOk = jpmTb?.source === "pipeline_edgar";
+    output.JPM.fundamentals.tbv_per_share              = jpmTb?.tbv_per_share ?? null;
+    output.JPM.fundamentals.tbv_source                 = jpmTb?.source ?? null;        // pipeline_edgar | pipeline_edgar_unreconciled | null
+    output.JPM.fundamentals.tbv_period_end             = jpmTb?.period_end ?? null;
+    output.JPM.fundamentals.tbv_verified               = tbvVerified;
+    output.JPM.fundamentals.common_equity_busd         = tbOk ? jpmTb.common_equity_busd : null;
+    output.JPM.fundamentals.goodwill_busd              = tbOk ? jpmTb.goodwill_busd : null;
+    output.JPM.fundamentals.other_intangibles_busd     = tbOk ? jpmTb.other_intangibles_busd : null;
+    // ⚠ The anchor reconciling residual — for JPM, the deferred-tax-liability
+    // add-back its tangible common equity definition carries (≈ +1% of TCE).
+    output.JPM.fundamentals.intangibles_dtl_busd       = tbOk ? jpmTb.reconciling_residual_busd : null;
+    output.JPM.fundamentals.common_shares_period_end_b = tbOk ? jpmTb.common_shares_period_end_b : null;
+    output.JPM.fundamentals.price_to_tbv               = jpmPTbv;
+    output.JPM.fundamentals.bac_p_tbv                  = peerPTbv.BAC;
+    output.JPM.fundamentals.wfc_p_tbv                  = peerPTbv.WFC;
+    output.JPM.fundamentals.c_p_tbv                    = peerPTbv.C;
+    output.JPM.fundamentals.gs_p_tbv                   = peerPTbv.GS;
+    output.JPM.fundamentals.ms_p_tbv                   = peerPTbv.MS;
+    output.JPM.fundamentals.peer_median_p_tbv          = medPTbv.value;
+    output.JPM.fundamentals.premium_to_peer_median_pct = premiumPct;
+    output.JPM.fundamentals.tbv_per_share_reported     = null;  // earnings release (Q3 2026: 112.64) — LLM cross-check
+    output.JPM.fundamentals.tbv_growth_yoy_pct         = null;  // earnings release (Q3 2026: +7)
+    output.JPM.fundamentals.implied_rotce_pct          = null;  // computed in score-engine = P/TBV × (COE − g) + g
+    output.JPM.fundamentals.implied_rotce_zone         = null;  // computed in score-engine
+    output.JPM.fundamentals.premium_zone               = null;  // computed in score-engine (needs the ROTCE lead and the regime)
+
+    // ── POSITIONAL — jaws, canaries, capital, revisions (LLM-sourced) ───────
+    // ⚠ GUARDRAIL B: total NII is reported and never scored — NII ex-Markets only.
+    output.JPM.fundamentals.revenue_managed_last_q_busd       = null;  // earnings release (Q3 2026: 50.9)
+    output.JPM.fundamentals.revenue_growth_yoy_pct            = null;  // earnings release (Q3 2026: +8)
+    output.JPM.fundamentals.expense_last_q_busd               = null;  // earnings release (Q3 2026: 27.3)
+    output.JPM.fundamentals.expense_growth_yoy_pct            = null;  // earnings release (Q3 2026: +12)
+    output.JPM.fundamentals.jaws_actual_pp                    = null;  // computed downstream = revenue growth − expense growth
+    output.JPM.fundamentals.nii_total_last_q_busd             = null;  // earnings release (Q3 2026: 27.1) — NOT scored
+    output.JPM.fundamentals.nii_ex_markets_last_q_busd        = null;  // earnings release (Q3 2026: 24.7)
+    output.JPM.fundamentals.nii_ex_markets_growth_yoy_pct     = null;  // earnings release (Q3 2026: +6)
+    output.JPM.fundamentals.nii_ex_markets_next_q_guide_busd  = null;  // CFO guide (Q4 2026: ~25.5)
+    output.JPM.fundamentals.nii_ex_markets_next_fy_guide_busd = null;  // CFO guide (2027: ~107)
+    output.JPM.fundamentals.nii_guide_trend                   = null;  // categorical: raised/held/cut
+    output.JPM.fundamentals.expense_fy_guide_busd             = null;  // CFO guide (2026 adjusted: ~108.6)
+    output.JPM.fundamentals.expense_next_fy_guide_low_busd    = null;  // CFO guide (2027: 116)
+    output.JPM.fundamentals.expense_next_fy_guide_high_busd   = null;  // CFO guide (2027: 117)
+    output.JPM.fundamentals.expense_guide_trend               = null;  // categorical: raised/held/cut
+    output.JPM.fundamentals.guided_nii_growth_pct             = null;  // computed downstream
+    output.JPM.fundamentals.guided_expense_growth_pct         = null;  // computed downstream
+    output.JPM.fundamentals.jaws_guided_pp                    = null;  // computed downstream
+    // ⚠ GUARDRAIL D: negative jaws are penalized only while core ROTCE erodes.
+    output.JPM.fundamentals.investment_spend_gate             = null;  // categorical: franchise_intact/returns_eroding
+    // ⚠ CANARY ONE. Card net charge-offs against the full-year guide.
+    output.JPM.fundamentals.card_nco_rate_pct                 = null;  // earnings release (Q3 2026: 2.91)
+    output.JPM.fundamentals.card_nco_guide_pct                = null;  // CFO guide (FY2026: ~3.2)
+    output.JPM.fundamentals.card_canary                       = null;  // computed downstream: intact/degraded/broken
+    output.JPM.fundamentals.provision_last_q_busd             = null;  // earnings release (Q3 2026: 2.7)
+    output.JPM.fundamentals.nco_last_q_busd                   = null;  // earnings release (Q3 2026: 2.2)
+    output.JPM.fundamentals.reserve_build_last_q_busd         = null;  // earnings release — NEGATIVE = release
+    // ⚠ GUARDRAIL E: a build is classified before it is read.
+    output.JPM.fundamentals.reserve_build_class               = null;  // categorical: growth/macro_prudence/specific_credit/release/none
+    output.JPM.fundamentals.deposits_growth_yoy_pct           = null;
+    output.JPM.fundamentals.deposit_cost_trend                = null;  // categorical: rising/stable/falling
+    // ⚠ CANARY TWO. CET1 buffer over JPM's STATED requirement — never the sector headline (Guardrail C).
+    output.JPM.fundamentals.cet1_ratio_pct                    = null;  // earnings release (Q3 2026: 13.9 standardized)
+    output.JPM.fundamentals.cet1_requirement_pct              = null;  // 10-Q (11.5 through 2027-09-30)
+    output.JPM.fundamentals.cet1_buffer_bp                    = null;  // computed downstream
+    output.JPM.fundamentals.buffer_canary                     = null;  // computed downstream: intact/degraded/broken
+    output.JPM.fundamentals.rwa_change_qoq_busd               = null;
+    output.JPM.fundamentals.rwa_growth_driver                 = null;  // categorical: organic_lending/markets/rule_change/mixed
+    output.JPM.fundamentals.cet1_change_class                 = null;  // categorical: organic_deployment/distribution/rule_change/losses
+    output.JPM.fundamentals.net_repurchases_last_q_busd       = null;  // earnings release (Q3 2026: 0.664)
+    output.JPM.fundamentals.net_repurchases_prior_q_busd      = null;  // earnings release (Q2 2026: 6.2)
+    output.JPM.fundamentals.buyback_pace                      = null;  // categorical: accelerating/steady/slowing/paused
+    output.JPM.fundamentals.excess_capital_busd               = null;  // CFO commentary (~30)
+    output.JPM.fundamentals.ib_fees_growth_yoy_pct            = null;  // reported, never extrapolated
+    output.JPM.fundamentals.markets_revenue_growth_yoy_pct    = null;  // reported, never extrapolated
+    // ⚠ GUARDRAIL A: reported EPS carries significant items — core is scored.
+    output.JPM.fundamentals.significant_items_last_q_busd     = null;
+    output.JPM.fundamentals.reported_eps_last_q               = null;
+    output.JPM.fundamentals.core_eps_last_q                   = null;
+    output.JPM.fundamentals.eps_revisions_30d_pct             = null;
+    output.JPM.fundamentals.eps_revisions_60d_pct             = null;
+    output.JPM.fundamentals.eps_revisions_90d_pct             = null;
+    output.JPM.fundamentals.revisions_driver                  = null;  // categorical: expense_guide/nii/markets/credit/mixed
+    output.JPM.fundamentals.next_earnings_date                = null;  // company IR — confirm, never a third-party calendar alone
+    // ⚠ GUARDRAIL G: "JPMorgan says…" research headlines are not JPM news.
+    output.JPM.fundamentals.headline_class                    = null;  // categorical: sector_macro/guidance/credit_event/cyber_legal/sell_side_name
+
+    // ── STRATEGIC — returns, core earnings, capital rules (LLM-sourced) ─────
+    output.JPM.fundamentals.reported_rotce_last_q_pct         = null;  // earnings release (Q3 2026: 20)
+    output.JPM.fundamentals.core_rotce_last_q_pct             = null;  // earnings release, ex significant items (Q3 2026: 21)
+    output.JPM.fundamentals.core_rotce_ttm_pct                = null;  // four quarters, ex significant items
+    output.JPM.fundamentals.core_rotce_yoy_change_pp          = null;
+    output.JPM.fundamentals.bac_rotce_pct                     = null;  // peer releases — the ROTCE lead conditions the premium zone
+    output.JPM.fundamentals.wfc_rotce_pct                     = null;
+    output.JPM.fundamentals.c_rotce_pct                       = null;
+    output.JPM.fundamentals.gs_rotce_pct                      = null;
+    output.JPM.fundamentals.ms_rotce_pct                      = null;
+    output.JPM.fundamentals.rotce_lead_pp                     = null;  // computed downstream = JPM core ROTCE − peer median
+    output.JPM.fundamentals.reported_eps_ttm                  = null;
+    output.JPM.fundamentals.significant_items_ttm_per_share   = null;  // gains positive, charges negative
+    output.JPM.fundamentals.core_eps_ttm                      = null;  // computed downstream from the two above
+    output.JPM.fundamentals.core_trailing_pe                  = null;  // computed downstream
+    output.JPM.fundamentals.reported_pe_signal_status         = null;  // computed downstream: null_signal_significant_items/clean
+    output.JPM.fundamentals.fy1_eps_consensus                 = null;
+    output.JPM.fundamentals.fy2_eps_consensus                 = null;
+    output.JPM.fundamentals.forward_pe_fy1                    = null;
+    output.JPM.fundamentals.forward_pe_fy2                    = null;
+    output.JPM.fundamentals.gsib_surcharge_pct                = null;  // 10-Q (4.5 current)
+    output.JPM.fundamentals.gsib_surcharge_2028_pct           = null;  // JPM's own figure under the final rule — pending
+    output.JPM.fundamentals.cet1_requirement_2028_pct         = null;
+    output.JPM.fundamentals.capital_rule_status               = null;  // categorical: proposed/final_pending_company_estimate/final_quantified
+    output.JPM.fundamentals.buyback_ttm_busd                  = null;
+    output.JPM.fundamentals.buyback_authorization_remaining_busd = null;  // of the $50B program effective 2026-07-01
+    // ⚠ Net share count YoY, NEGATIVE = buyback.
+    output.JPM.fundamentals.share_count_change_yoy_pct        = null;
+    output.JPM.fundamentals.dividend_quarterly                = null;  // (1.65 from Q3 2026)
+    output.JPM.fundamentals.payout_ratio_core_pct             = null;
+    output.JPM.fundamentals.insider_net_selling_90d           = null;  // boolean
+    output.JPM.fundamentals.insider_plan_based                = null;  // boolean
+    // ⚠ GUARDRAIL F: succession is a falsifier watch, never a score input.
+    output.JPM.fundamentals.succession_status                 = null;  // categorical: stable/transition_announced/transition_complete
+    output.JPM.fundamentals.franchise_impaired                = null;  // computed in score-engine (CET1 buffer < 100bp or core ROTCE < COE)
+    output.JPM.fundamentals.return_gate_active                = null;  // computed in score-engine (buy side fails closed on an unverified tangible book)
+    output.JPM.fundamentals.return_gate_side                  = null;
+
+    const jpmCoverageList = [
+      !regime.driver_missing ? (oasChg90 != null ? "credit-regime" : "credit-regime(LEVEL ONLY)") : null,
+      tbvVerified ? "tangible-book(EDGAR)" : null,
+      medPTbv.value != null ? `peer-P/TBV(${medPTbv.n}/5)` : null,
+      output.JPM.cohort_relative?.peer_spread_30d_pp != null ? "peer-spread" : null,
+      output.JPM.cohort_relative?.peer_spread_z != null ? "z-score" : output.JPM.cohort_relative?.peer_spread_adj_pp != null ? "drift-adjusted(INDICATIVE)" : null,
+      output.JPM.factor_flow?.kbwb_vs_spy_30d_pp != null ? "KBWB-SPY" : null,
+    ].filter(Boolean);
+    console.log(`  JPM v1 sourced: ${jpmCoverageList.length > 0 ? jpmCoverageList.join(", ") : "(none)"} | pending external data: core ROTCE (JPM + peers), NII ex-Markets and expense guides, card NCO, CET1 vs requirement, net repurchases, significant items, FY1/FY2 EPS, capital-rule quantification`);
+    console.log(`  JPM ⚠ Reported trailing P/E carries SIGNIFICANT ITEMS and total NII carries MARKETS funding — neither is scored; downstream routes to implied ROTCE on the verified tangible book`);
+  }
+
   output._macro = macro;
   output._meta = {
     needsWebSearch,
@@ -4459,9 +5203,6 @@ async function main() {
   console.log(`  TMO peer P/E:   ${output.TMO?.peer_valuation ? `TMO ${output.TMO.peer_valuation.tmo_pe}x vs DHR ${output.TMO.peer_valuation.dhr_pe}x = ${output.TMO.peer_valuation.premium_pct}% premium` : "unavailable"}`);
   console.log(`  TMO biotech:    ${output.TMO?.biotech_overlay ? `XBI 30d=${output.TMO.biotech_overlay.xbi_30d_return_pct}%, 90d=${output.TMO.biotech_overlay.xbi_90d_return_pct}%${output.TMO.biotech_overlay.sympathy_setup_active ? " [SYMPATHY ACTIVE]" : ""}` : "unavailable"}`);
   console.log(`  TMO-DHR 30d:    ${output.TMO?.tactical_extras?.tmo_vs_dhr_30d_pp != null ? `${output.TMO.tactical_extras.tmo_vs_dhr_30d_pp >= 0 ? "+" : ""}${output.TMO.tactical_extras.tmo_vs_dhr_30d_pp}pp` : "unavailable"}`);
-  console.log(`  NOW cohort PE:  ${output.NOW?.cohort_valuation ? `NOW ${output.NOW.cohort_valuation.now_pe}x vs ${output.NOW.cohort_valuation.cohort_count}-name cohort avg ${output.NOW.cohort_valuation.cohort_avg_pe}x = ${output.NOW.cohort_valuation.premium_pct}% premium` : "unavailable"}`);
-  console.log(`  NOW rotation:   ${output.NOW?.cohort_relative ? `NOW 30d=${output.NOW.cohort_relative.now_30d_return_pct}%, cohort=${output.NOW.cohort_relative.cohort_avg_30d_return_pct}%, Δ=${output.NOW.cohort_relative.rotation_pressure_pp}pp${output.NOW.cohort_relative.rotation_pressure_active ? " [ACTIVE]" : ""}` : "unavailable"}`);
-  console.log(`  NOW IGV-SPY:    ${output.NOW?.factor_flow?.igv_vs_spy_30d_pp != null ? `${output.NOW.factor_flow.igv_vs_spy_30d_pp >= 0 ? "+" : ""}${output.NOW.factor_flow.igv_vs_spy_30d_pp}pp` : "unavailable"}`);
   console.log(`  MA twin PE:     ${output.MA?.twin_valuation ? `MA ${output.MA.twin_valuation.ma_pe}x vs V ${output.MA.twin_valuation.v_pe}x = ${output.MA.twin_valuation.premium_pct}% premium` : "unavailable"}`);
   console.log(`  MA duopoly:     ${output.MA?.duopoly_relative?.duopoly_vs_spy_pp != null ? `twin Δ=${output.MA.duopoly_relative.twin_spread_pp}pp${output.MA.duopoly_relative.twin_dislocation_active ? " [DISLOCATION]" : ""}, duopoly-SPY=${output.MA.duopoly_relative.duopoly_vs_spy_pp}pp (${output.MA.duopoly_relative.disruption_fear_regime})` : "unavailable"}`);
   console.log(`  ISRG cohort PE: ${output.ISRG?.cohort_valuation ? `ISRG ${output.ISRG.cohort_valuation.isrg_pe}x vs ${output.ISRG.cohort_valuation.cohort_count}-name cohort avg ${output.ISRG.cohort_valuation.cohort_avg_pe}x = ${output.ISRG.cohort_valuation.premium_pct}% premium` : "unavailable"}`);
@@ -4490,6 +5231,11 @@ async function main() {
   console.log(`  NVDA vs SMH:    ${output.NVDA?.cohort_relative?.smh_spread_30d_pp != null ? `${output.NVDA.cohort_relative.smh_spread_30d_pp >= 0 ? "+" : ""}${output.NVDA.cohort_relative.smh_spread_30d_pp}pp/30d${output.NVDA.cohort_relative.ai_trade_dislocation_active ? " [AI-TRADE DISLOCATION]" : ""}` : "unavailable"}`);
   console.log(`  NVDA SMH-SPY:   ${output.NVDA?.factor_flow?.smh_vs_spy_30d_pp != null ? `${output.NVDA.factor_flow.smh_vs_spy_30d_pp >= 0 ? "+" : ""}${output.NVDA.factor_flow.smh_vs_spy_30d_pp}pp (${output.NVDA.factor_flow.ai_factor_bid})` : "unavailable"}`);
   console.log(`  NVDA air pocket: ${output.NVDA?.tactical_extras?.largest_1d_move_5s_pct != null ? `largest 5s ${output.NVDA.tactical_extras.largest_1d_move_5s_pct}% on ${output.NVDA.tactical_extras.largest_1d_date}${output.NVDA.tactical_extras.air_pocket_candidate_active ? " [CANDIDATE]" : ""}` : "unavailable"}`);
+  console.log(`  JPM regime:     ${output.JPM?.credit_regime ? (output.JPM.credit_regime.driver_missing ? "NO HY OAS — base triple" : `HY OAS ${output.JPM.credit_regime.hy_oas_bp}bp, 90d Δ ${output.JPM.credit_regime.hy_oas_90d_change_bp != null ? (output.JPM.credit_regime.hy_oas_90d_change_bp >= 0 ? "+" : "") + output.JPM.credit_regime.hy_oas_90d_change_bp + "bp" : "—"} → ${output.JPM.credit_regime.credit_regime.toUpperCase()}${output.JPM.credit_regime.regime_trigger ? ` (${output.JPM.credit_regime.regime_trigger})` : ""}`) : "unavailable"}`);
+  console.log(`  JPM tang. book: ${output.JPM?.tangible_book?.verified ? `$${output.JPM.tangible_book.tbv_per_share} @${output.JPM.tangible_book.period_end} → P/TBV ${output.JPM.tangible_book.price_to_tbv}x (EDGAR, reconciled)` : output.JPM?.tangible_book ? `NOT VERIFIED (${output.JPM.tangible_book.reason ?? "stale or out of band"}) — buy side fails closed downstream` : "unavailable"}`);
+  console.log(`  JPM peer P/TBV: ${output.JPM?.cohort_valuation?.peer_median_p_tbv != null ? `${output.JPM.cohort_valuation.peers_available}-peer median ${output.JPM.cohort_valuation.peer_median_p_tbv}x${output.JPM.cohort_valuation.premium_to_peer_median_pct != null ? ` → premium ${output.JPM.cohort_valuation.premium_to_peer_median_pct >= 0 ? "+" : ""}${output.JPM.cohort_valuation.premium_to_peer_median_pct}%` : ""}` : "unavailable"}`);
+  console.log(`  JPM vs peers:   ${output.JPM?.cohort_relative?.peer_spread_30d_pp != null ? `30d spread ${output.JPM.cohort_relative.peer_spread_30d_pp >= 0 ? "+" : ""}${output.JPM.cohort_relative.peer_spread_30d_pp}pp vs ${output.JPM.cohort_relative.peers_available}-peer median, ${output.JPM.cohort_relative.peer_spread_z != null ? `z ${output.JPM.cohort_relative.peer_spread_z}` : `no z (${output.JPM.cohort_relative.peer_dislocation_basis ?? "no drift"})`}${output.JPM.cohort_relative.peer_dislocation_strong ? " [STRONG DISLOCATION]" : output.JPM.cohort_relative.peer_dislocation_active ? " [DISLOCATION]" : ""}` : "unavailable"}`);
+  console.log(`  JPM KBWB-SPY:   ${output.JPM?.factor_flow?.kbwb_vs_spy_30d_pp != null ? `${output.JPM.factor_flow.kbwb_vs_spy_30d_pp >= 0 ? "+" : ""}${output.JPM.factor_flow.kbwb_vs_spy_30d_pp}pp (${output.JPM.factor_flow.bank_factor_bid})` : "unavailable"}`);
   console.log(`  Aux quotes:     ${Object.keys(auxQuotes).length} symbols (${Object.keys(auxQuotes).join(", ")})`);
   console.log(`═══════════════════════════════════`);
 
