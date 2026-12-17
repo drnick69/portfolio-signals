@@ -482,6 +482,96 @@
 //   cycle gate handles the trough explicitly. Blend weights untouched
 //   (archetype uses defaults). regimeBasis "guided_sequential_growth_pct".
 
+// V8.8 (December 2026): HOLDINGS SWAP — sold NOW (ai_workflow_quality_compounder),
+// bought JPM (fortress_franchise_capital_compounder). Still 15 scored holdings.
+// BUILT ON V8.7 (NVDA add): every prior swap and add lives in this file, so
+// V8.8 supersedes V8.7 — deploy this one, not both. One new archetype branch
+// per layer + a NUMERIC credit-cycle regime gate whose driver has TWO legs
+// (level and velocity), both self-updating from FRED via fetch v4.22.
+//   - FORTRESS_FRANCHISE_CAPITAL_COMPOUNDER (JPM) — V1. A deposit and payments
+//     franchise whose real product is RETURN ON TANGIBLE EQUITY: a 17%
+//     through-the-cycle target, 20%+ today. Scored on WHAT RETURN THE PRICE
+//     DISCOUNTS, never on the multiple of an earnings number.
+//     Tactical: RSI 35/70, ±1.5% daily noise floor (beta ~1.03), drawdown
+//     ladder (setup >12%, strong >20%). The signature setup is the PEER-MEDIAN
+//     DISLOCATION. ★ No twin and no weighted cohort — no bank shares JPM's mix —
+//     so the benchmark is the MEDIAN of BAC / WFC / C / GS / MS (null below
+//     three). ★ And the spread DRIFTS: JPM has out-returned the group for
+//     years, so every other branch's "lagging by Npp" test is wrong here. The
+//     read is the 30-session spread less its own trailing mean, in trailing
+//     SDs (fetch v4.22): z ≤ −1.5 setup, ≤ −2.0 strong — MUST match fetch's
+//     peer_dislocation_active / _strong boundaries. Without an SD it degrades
+//     to an indicative half-weight read; with no drift at all the raw spread
+//     is NOT scored. A −3% session is a HEADLINE MOVE scored by class
+//     (LLM-sourced): sector_macro is a buy with the canaries unbroken,
+//     guidance is information, credit_event / cyber_legal are assessed and
+//     never bought on sight. KBWB vs SPY is the factor (±2pp).
+//     Positional: CVX's dampened MA map and 52w ladder (a trend break in a
+//     bank is usually the credit cycle or the curve); NII EX-MARKETS against
+//     its guide; the JAWS through the investment-spend gate; the two CANARIES —
+//     card net charge-offs vs the full-year guide (≤ +25bp intact · ≤ +50bp
+//     degraded · beyond broken = thesis-level) and the CET1 buffer over JPM's
+//     STATED requirement (≥150bp intact · 100–150 degraded · <100 broken);
+//     net repurchase pace as the catalyst; EPS revisions.
+//     Strategic: IMPLIED ROTCE = P/TBV × (COE − g) + g at COE 10% / g 5% — the
+//     flagship: ≤15% strong buy · ≤17% (the through-the-cycle target, 2.40x)
+//     buy · ≤18.5% lean buy · above the core ROTCE the franchise earns = rich ·
+//     else fair. Scored ONLY on a VERIFIED tangible book (fetch v4.22's SEC
+//     EDGAR figure, anchor-reconciled). Secondary: the P/TBV premium to the
+//     peer median, conditioned on the ROTCE lead and the regime; forward P/E
+//     as context; JPM's own quantified capital requirement; net share count.
+//     Regime gate: CREDIT CYCLE — ICE BofA US High Yield OAS: < 300bp benign
+//     25/40/35 · 300–450 normal 20/35/45 · > 450bp OR ≥ +100bp over 90 days
+//     stress 15/30/55; missing → base 20/35/45. Identical bands to
+//     jpm-strategy.jsx v1 and fetch v4.22. Monotonic (the LIN shape).
+//     regimeDriver is the level in bp; regime carries the stress trigger
+//     ("stress_level" / "stress_velocity" / "stress_both"); regimeBasis
+//     "hy_oas_bp".
+//   SEVEN CALIBRATION GUARDRAILS ARE LOAD-BEARING HERE:
+//     (A) SIGNIFICANT ITEMS. Reported trailing P/E is NEVER scored — reported
+//         EPS carries one-offs in both directions (a $4.6B Visa gain in Q2
+//         2026, securities losses in Q3). Core figures only.
+//     (B) MARKETS-NII TRAP. Total NII is reported and never scored; Markets
+//         NII is trading funding that nets against Markets revenue. NII
+//         ex-Markets only.
+//     (C) CAPITAL OPTICS. A CET1 decline is CLASSIFIED — RWA growth from
+//         lending is deployment, only losses are deterioration — and capital
+//         rules are read on JPM's OWN quantified requirement: sector relief is
+//         not JPM relief.
+//     (D) INVESTMENT-SPEND ASYMMETRY. Negative jaws, a raised expense guide and
+//         the EPS cuts that follow are penalized ONLY when core ROTCE has
+//         eroded below 18.5%. Unknown ROTCE → not penalized, and said so.
+//     (E) PRUDENCE ≠ DETERIORATION. A reserve build is CLASSIFIED; only a
+//         specific credit problem scores.
+//     (F) SUCCESSION is a falsifier watch — noted, never scored.
+//     (G) SELL-SIDE NAME TRAP. "JPMorgan says…" research, fund and conference
+//         headlines are not JPM news. Enforced in the prompt and in Claire;
+//         here a move whose only headline is of that class scores as
+//         unclassified.
+//   ★ RETURN GATE — two-sided, FAILS CLOSED on the buy side. Identical to
+//     jpm-strategy.jsx v1 evaluateReturnGate():
+//       no_buy  — implied ROTCE null, or tangible book unverified / stale:
+//                 strategic may not sit on the buy side.
+//       no_trim — STRESS regime with the franchise intact (CET1 buffer ≥ 100bp
+//                 and core ROTCE ≥ COE, or unknown) and the price not
+//                 VERIFIABLY discounting more than the bank earns: strategic
+//                 may not sit on the trim side. This is what makes the stress
+//                 triple's 55% strategic weight safe.
+//       neutral — both: pinned at 0.
+//     Enforced twice, as CVX's and NVDA's gates are, and on the SAME
+//     cycle_gate_active / cycle_gate_side flags — so log-signals' existing
+//     columns carry it. blendScores() gains ONE case, "neutral"; the clamp is
+//     otherwise unchanged. ⚠ Core ROTCE is LLM-sourced and null in the
+//     engine's fetch-only data, so on a normal day the deterministic half can
+//     read strong buy / buy / lean buy / fair but never RICH — the trim read
+//     of the flagship lens is carried by the LLM half — and in a stress regime
+//     the gate holds strategic at or below zero every day. Designed behaviour.
+//   Dividend yield is REPORTED, NOT SCORED. NOT added to CYCLICAL_ARCHETYPES.
+//   Blend weights untouched (archetype uses defaults). NOW's
+//   ai_workflow_quality_compounder branches are RETAINED as dead code for
+//   historical re-scoring, exactly as ENB's and PBR.A's were; the shared
+//   real-rate regime dispatch it had with MSFT is unchanged.
+
 // ─── CYCLICAL ARCHETYPE DETECTION ───────────────────────────────────────────
 // MOS removed in v7.5 (cyclical_commodity no longer used).
 const CYCLICAL_ARCHETYPES = new Set([
@@ -1003,6 +1093,357 @@ function evaluateNVDACycleGate(data) {
   return { active: false, side: null };
 }
 
+// ─── V8.8 — JPM: CREDIT REGIME · IMPLIED ROTCE · PEER MEDIAN · RETURN GATE ───
+// The composite-weight driver is the CREDIT CYCLE: ICE BofA US High Yield OAS,
+// level AND 90-day velocity, both from fetch-market-data v4.22 (FRED). Numeric
+// and self-updating — no per-print constant. Bands are IDENTICAL to
+// jpm-strategy.jsx v1 resolveCreditRegime() and fetch v4.22 jpmCreditRegime() —
+// keep all three in sync.
+//
+// Swing direction — monotonic, the LIN shape. BENIGN: the prints carry the
+// information (NII ex-Markets against guide, the jaws, card losses, buyback
+// pace), so the near-term layers are upweighted and valuation is the ceiling.
+// STRESS: every reported number is the cycle talking (provisions, marks, a
+// sector de-rating) and the honest question is what the price discounts about
+// through-the-cycle returns, so strategic is upweighted. The STRESS SIDE OF THE
+// RETURN GATE is what makes that safe: upweighting strategic in a panic is only
+// sound if strategic cannot be argued into a trim by a flight-to-quality
+// premium or a provisioning quarter.
+const JPM_REGIME_BENIGN_MAX_BP     = 300;    // HY OAS < 300bp → benign
+const JPM_REGIME_STRESS_MIN_BP     = 450;    // > 450bp → stress ...
+const JPM_REGIME_VELOCITY_BP       = 100;    // ... or a widening of ≥ 100bp over 90 calendar days
+const JPM_COE_PCT                  = 10;     // cost of equity — config constant
+const JPM_GROWTH_PCT               = 5;      // perpetuity growth in the justified-P/TBV identity
+const JPM_ROTCE_TARGET_PCT         = 17;     // management's through-the-cycle target = the BUY line (2.40x)
+const JPM_ROTCE_STRONG_BUY_PCT     = 15;     // implied ≤ 15% (2.00x) = strong buy
+const JPM_LEAN_BUY_BAND_PP         = 1.5;    // 17–18.5% implied = lean buy
+const JPM_TBV_TOLERANCE_PCT        = 2;      // reported per share must reconcile to components within 2%
+const JPM_TBV_STALE_DAYS           = 125;    // period end older than this = a print has been missed
+const JPM_PTBV_BAND                = [0.3, 6.0];   // identical to fetch v4.22 — a P/TBV outside it is a data error, not a multiple
+const JPM_PEER_KEYS                = ["bac", "wfc", "c", "gs", "ms"];   // the benchmark is their MEDIAN
+const JPM_PEER_MIN_COUNT           = 3;      // fewer usable peers → the median is null
+const JPM_PEER_Z_SETUP             = -1.5;   // MUST match fetch v4.22's peer_dislocation_active boundary
+const JPM_PEER_Z_STRONG            = -2.0;
+const JPM_PEER_ADJ_FALLBACK_PP     = 5;      // no trailing SD → drift-adjusted spread ≤ −5pp, INDICATIVE only
+const JPM_PREMIUM_COMPRESSED_PCT   = 25;     // P/TBV premium to the peer median — v1 calibration ASSUMPTION
+const JPM_PREMIUM_STRETCHED_PCT    = 50;     //   (two LSEG anchors); refine once the pipeline has built the history
+const JPM_ROTCE_LEAD_FLOOR_PP      = 3;      // compression counts only with the ROTCE lead intact
+const JPM_ROTCE_EROSION_FLOOR_PCT  = 18.5;   // Guardrail D: negative jaws penalized only below this core ROTCE
+const JPM_CARD_NCO_DEGRADED_PP     = 0.25;   // canary one: card NCO above guide by > 25bp
+const JPM_CARD_NCO_BROKEN_PP       = 0.50;   //   > 50bp = broken
+const JPM_BUFFER_COMFORT_BP        = 150;    // canary two: CET1 buffer over JPM's STATED requirement
+const JPM_BUFFER_FLOOR_BP          = 100;    //   < 100bp = broken; also the franchise-impairment line in the gate
+const JPM_SIG_ITEMS_NULL_PCT       = 3;      // Guardrail A: |TTM significant items| > 3% of reported EPS → reported P/E is null
+const JPM_FWD_PE_10Y_AVG           = 12.9;   // 10-year average forward P/E (LSEG, December 2025) — context only
+const JPM_BANK_FACTOR_PP           = 2.0;    // KBWB − SPY 30d bands, identical to fetch v4.22
+
+const JPM_REGIME_TRIPLES = {
+  benign: { t: 0.25, p: 0.40, s: 0.35 },
+  normal: { t: 0.20, p: 0.35, s: 0.45 },
+  stress: { t: 0.15, p: 0.30, s: 0.55 },
+  base:   { t: 0.20, p: 0.35, s: 0.45 },   // driver missing
+};
+
+const jpmFinite = v => v != null && Number.isFinite(v);
+const jpmMedian = xs => {
+  const a = [...xs].sort((p, q) => p - q);
+  const n = a.length;
+  if (!n) return null;
+  return n % 2 ? a[(n - 1) / 2] : (a[n / 2 - 1] + a[n / 2]) / 2;
+};
+const jpmPeerMedian = vals => {
+  const a = vals.filter(jpmFinite);
+  return a.length >= JPM_PEER_MIN_COUNT ? { value: +jpmMedian(a).toFixed(3), n: a.length } : { value: null, n: a.length };
+};
+
+// Reads fetch v4.22's credit_regime block first (an OBJECT on the market-data
+// path — on the LLM payload path strategic.credit_regime is a string label and
+// is ignored here), then fundamentals, strategic, tactical, and last the macro
+// stage's level (percent; no velocity). Recomputes the band from the numbers
+// rather than trusting an upstream label. FRED publishes percent: a level under
+// 30 is read as percent and converted, and the change with it. Missing → base.
+function resolveJPMRegime(data, macro) {
+  const blk = data?.credit_regime && typeof data.credit_regime === "object" ? data.credit_regime : null;
+  const f = data?.fundamentals || {}, st = data?.strategic || {}, ta = data?.tactical || {};
+  let raw = blk?.hy_oas_bp ?? f.hy_oas_bp ?? st.hy_oas_bp ?? ta.hy_oas_bp ?? null;
+  let levelOnly = false;
+  if (!jpmFinite(raw) && jpmFinite(macro?.hy_oas)) { raw = macro.hy_oas; levelOnly = true; }
+  if (!jpmFinite(raw) || !(raw > 0)) return { key: "base", trigger: null, oasBp: null, change90dBp: null };
+  const pctUnits = raw < 30;
+  const oasBp = Math.round(pctUnits ? raw * 100 : raw);
+  const rawChg = levelOnly ? null : (blk?.hy_oas_90d_change_bp ?? f.hy_oas_90d_change_bp ?? st.hy_oas_90d_change_bp ?? null);
+  const change90dBp = jpmFinite(rawChg) ? Math.round(pctUnits ? rawChg * 100 : rawChg) : null;
+  const byLevel = oasBp > JPM_REGIME_STRESS_MIN_BP;
+  const byVelocity = change90dBp != null && change90dBp >= JPM_REGIME_VELOCITY_BP;
+  if (byLevel || byVelocity) {
+    return { key: "stress", trigger: byLevel && byVelocity ? "both" : byLevel ? "level" : "velocity", oasBp, change90dBp };
+  }
+  return { key: oasBp < JPM_REGIME_BENIGN_MAX_BP ? "benign" : "normal", trigger: null, oasBp, change90dBp };
+}
+
+function computeJPMRegimeWeights(data, macro) {
+  const r = resolveJPMRegime(data, macro);
+  const regime = r.key === "stress" ? `stress_${r.trigger}` : r.key;
+  return { weights: JPM_REGIME_TRIPLES[r.key] ?? JPM_REGIME_TRIPLES.base, regime, driver: r.oasBp };
+}
+
+function jpmRegimeTag(r) {
+  if (r.key === "base") return "BASE (HY OAS missing)";
+  const chg = r.change90dBp != null ? `, 90d Δ ${r.change90dBp >= 0 ? "+" : ""}${r.change90dBp}bp` : ", 90d Δ unknown";
+  return `${r.key.toUpperCase()}${r.trigger ? ` by ${r.trigger}` : ""} — HY OAS ${r.oasBp}bp${chg}`;
+}
+
+// ─── TANGIBLE BOOK (the denominator the whole JPM model rests on) ───────────
+// Identical in effect to jpm-strategy.jsx v1 resolveTbv(), extended for the
+// pipeline's fields. Precedence:
+//   1. fetch v4.22's tangible_book block / fundamentals.tbv_per_share with
+//      source "pipeline_edgar" — computed from SEC filings and reconciled to
+//      the reported figure at the anchor period. VERIFIED.
+//   2. A company-reported per-share value (LLM-sourced) that reconciles to its
+//      own components within 2%. VERIFIED unless the source is an estimate.
+//   3. Components alone — verified unless the source is an estimate OR the
+//      pipeline flagged the set "pipeline_edgar_unreconciled" (fetch withholds
+//      those components; this is the belt to that pair of braces).
+//   4. A bare reported number — UNVERIFIED.
+// A period end older than 125 days is stale and unverifies everything.
+function computeJPMTbvFromComponents(c) {
+  const e = c?.commonEquityBusd, g = c?.goodwillBusd, i = c?.otherIntangiblesBusd, s = c?.sharesB;
+  if (e == null || g == null || i == null || s == null || !(s > 0)) return null;
+  const tce = e - g - i + (c?.intangiblesDtlBusd ?? 0);
+  if (!(tce > 0)) return null;
+  return +(tce / s).toFixed(2);
+}
+
+function resolveJPMTbv(data, nowMs = Date.now()) {
+  const tb = data?.tangible_book && typeof data.tangible_book === "object" ? data.tangible_book : null;
+  const f = data?.fundamentals || {}, st = data?.strategic || {};
+  const pick = k => f[k] ?? st[k] ?? null;
+  const source = tb?.source ?? pick("tbv_source");
+  const pipeline = tb?.tbv_per_share ?? f.tbv_per_share ?? null;
+  const reported = pick("tbv_per_share_reported");
+  const computed = computeJPMTbvFromComponents({
+    commonEquityBusd: pick("common_equity_busd"),
+    goodwillBusd: pick("goodwill_busd"),
+    otherIntangiblesBusd: pick("other_intangibles_busd"),
+    intangiblesDtlBusd: pick("intangibles_dtl_busd"),
+    sharesB: pick("common_shares_period_end_b"),
+  });
+  const periodEnd = tb?.period_end ?? pick("tbv_period_end");
+  const t = periodEnd ? Date.parse(periodEnd) : NaN;
+  const ageDays = Number.isFinite(t) ? Math.floor((nowMs - t) / 86400000) : null;
+  const stale = ageDays == null || ageDays > JPM_TBV_STALE_DAYS;
+
+  let value = null, verified = false, basis = null;
+  if (source === "pipeline_edgar" && (pipeline ?? computed ?? reported) != null) {
+    value = pipeline ?? computed ?? reported; verified = true; basis = "pipeline_edgar";
+  } else if (computed != null && reported != null) {
+    const devPct = Math.abs(computed / reported - 1) * 100;
+    value = reported;
+    verified = devPct <= JPM_TBV_TOLERANCE_PCT && source !== "estimate";
+    basis = verified ? "reconciled" : "unreconciled";
+  } else if (computed != null) {
+    value = computed; verified = source !== "estimate" && source !== "pipeline_edgar_unreconciled"; basis = "computed";
+  } else if (reported != null) {
+    value = reported; verified = false; basis = "reported_only";
+  }
+  return { value, verified: verified && !stale, stale, ageDays, basis, source: source ?? null, periodEnd: periodEnd ?? null };
+}
+
+// ─── IMPLIED ROTCE (the flagship lens) ──────────────────────────────────────
+// justified P/TBV = (ROTCE − g) / (COE − g)  ⇒  implied ROTCE = P/TBV × (COE − g) + g.
+// At COE 10 / g 5: 2.00x ⇔ 15%, 2.40x ⇔ 17%, 3.20x ⇔ 21%. Percent, not decimal.
+// Identical arithmetic and zone order to jpm-strategy.jsx v1 resolveImplied().
+const jpmImpliedRotce = (pTbv, coePct = JPM_COE_PCT) =>
+  jpmFinite(pTbv) && coePct > JPM_GROWTH_PCT ? +(pTbv * (coePct - JPM_GROWTH_PCT) + JPM_GROWTH_PCT).toFixed(2) : null;
+const jpmJustifiedPTbv = rotcePct =>
+  jpmFinite(rotcePct) ? +((rotcePct - JPM_GROWTH_PCT) / (JPM_COE_PCT - JPM_GROWTH_PCT)).toFixed(3) : null;
+
+function jpmCoreRotceTtm(data) {
+  return data?.fundamentals?.core_rotce_ttm_pct ?? data?.strategic?.core_rotce_ttm_pct ?? null;
+}
+
+function resolveJPMImplied(data, nowMs = Date.now()) {
+  const f = data?.fundamentals || {}, st = data?.strategic || {};
+  const px = data?.price?.current ?? null;
+  const tbv = resolveJPMTbv(data, nowMs);
+  let pTbv = px != null && tbv.value != null && tbv.value > 0 ? +(px / tbv.value).toFixed(3) : null;
+  let partial = !tbv.verified;
+  if (pTbv == null) {
+    const reportedPTbv = f.price_to_tbv ?? st.price_to_tbv ?? null;
+    if (jpmFinite(reportedPTbv)) { pTbv = reportedPTbv; partial = true; }
+  }
+  // Plausibility band (fetch v4.22 applies the same one before it emits a
+  // P/TBV; this engine recomputes the ratio, so it re-applies it): outside the
+  // band the read is kept for the record and treated as unverified.
+  if (pTbv != null && !(pTbv >= JPM_PTBV_BAND[0] && pTbv <= JPM_PTBV_BAND[1])) partial = true;
+  const impliedPct = jpmImpliedRotce(pTbv);
+  const coreRotceTtmPct = jpmCoreRotceTtm(data);
+  let zone = null;
+  if (impliedPct != null) {
+    if (impliedPct <= JPM_ROTCE_STRONG_BUY_PCT) zone = "strong_buy";
+    else if (impliedPct <= JPM_ROTCE_TARGET_PCT) zone = "buy";
+    else if (coreRotceTtmPct != null && impliedPct > coreRotceTtmPct) zone = "rich";
+    else if (impliedPct <= JPM_ROTCE_TARGET_PCT + JPM_LEAN_BUY_BAND_PP) zone = "lean_buy";
+    else zone = "fair";
+  }
+  const buyPTbv = jpmJustifiedPTbv(JPM_ROTCE_TARGET_PCT), trimPTbv = jpmJustifiedPTbv(coreRotceTtmPct);
+  return {
+    pTbv, impliedPct, partial, tbv, zone, coreRotceTtmPct,
+    impliedLowCoePct: jpmImpliedRotce(pTbv, JPM_COE_PCT - 1),
+    impliedHighCoePct: jpmImpliedRotce(pTbv, JPM_COE_PCT + 1),
+    buyLinePrice: tbv.value != null ? +(buyPTbv * tbv.value).toFixed(2) : null,
+    trimLinePrice: tbv.value != null && trimPTbv != null ? +(trimPTbv * tbv.value).toFixed(2) : null,
+  };
+}
+
+// ─── PREMIUM TO THE PEER MEDIAN (strategic, secondary) ──────────────────────
+// Recomputed from the P/TBVs, not read off an upstream label. Zone is
+// conditioned on the ROTCE lead (JPM core ROTCE − peer-median ROTCE; LLM-sourced)
+// and on the regime — identical to jpm-strategy.jsx v1 resolvePremium():
+//   compressed + lead intact → buy bias · compressed, lead unknown → unconfirmed
+//   compressed because the lead shrank → the market is right, no signal
+//   stretched outside stress → small trim bias · stretched IN stress → flight
+//   to quality, not richness.
+function resolveJPMPremium(data, macro, nowMs = Date.now()) {
+  const cv = data?.cohort_valuation || {}, f = data?.fundamentals || {}, st = data?.strategic || {};
+  const pick = k => cv[k] ?? f[k] ?? st[k] ?? null;
+  const impl = resolveJPMImplied(data, nowMs);
+  const med = jpmPeerMedian(JPM_PEER_KEYS.map(k => pick(`${k}_p_tbv`)));
+  const premiumPct = impl.pTbv != null && med.value != null && med.value > 0 ? +((impl.pTbv / med.value - 1) * 100).toFixed(1) : null;
+  const rMed = jpmPeerMedian(JPM_PEER_KEYS.map(k => f[`${k}_rotce_pct`] ?? st[`${k}_rotce_pct`] ?? null));
+  const jpmRotce = jpmCoreRotceTtm(data) ?? f.core_rotce_last_q_pct ?? st.core_rotce_last_q_pct ?? null;
+  const rotceLeadPp = jpmRotce != null && rMed.value != null ? +(jpmRotce - rMed.value).toFixed(1) : null;
+  const regime = resolveJPMRegime(data, macro);
+  let zone = null;
+  if (premiumPct != null) {
+    if (premiumPct < JPM_PREMIUM_COMPRESSED_PCT) {
+      zone = rotceLeadPp == null ? "compressed_unconfirmed" : rotceLeadPp >= JPM_ROTCE_LEAD_FLOOR_PP ? "compressed" : "earned_compression";
+    } else if (premiumPct > JPM_PREMIUM_STRETCHED_PCT) {
+      zone = regime.key === "stress" ? "flight_to_quality" : "stretched";
+    } else {
+      zone = "normal";
+    }
+  }
+  return { premiumPct, peerMedianPTbv: med.value, peersUsed: med.n, rotceLeadPp, rotcePeersUsed: rMed.n, zone };
+}
+
+// ─── PEER-MEDIAN DISLOCATION (the tactical signature) ───────────────────────
+// spread = JPM 30d − peer-median 30d, less its own trailing mean, in trailing
+// SDs — fetch v4.22 supplies both from a year of rolling spreads. Recomputed
+// here from the emitted fields (identical to jpm-strategy.jsx v1
+// resolvePeerDislocation()): z ≤ −1.5 setup, ≤ −2.0 strong. Without an SD the
+// drift is one-twelfth of the 1-year return spread and the read is INDICATIVE.
+function resolveJPMPeerDislocation(data) {
+  const cr = data?.cohort_relative || {}, ta = data?.tactical || {};
+  const pick = k => cr[k] ?? ta[k] ?? null;
+  const jpm = pick("jpm_30d_return_pct");
+  const med = jpmPeerMedian(JPM_PEER_KEYS.map(k => pick(`${k}_30d_return_pct`)));
+  const none = { spreadPp: null, driftPp: null, driftBasis: null, adjSpreadPp: null, z: null, basis: null, active: false, strong: false, peersUsed: med.n, peerMedianPct: med.value };
+  if (!jpmFinite(jpm) || med.value == null) return none;
+  const spreadPp = +(jpm - med.value).toFixed(2);
+  let driftPp = pick("peer_spread_mean_1y_pp");
+  let driftBasis = driftPp != null ? "trailing_mean" : null;
+  const jpm1y = pick("jpm_1y_return_pct"), med1y = pick("peer_median_1y_return_pct");
+  if (driftPp == null && jpm1y != null && med1y != null) {
+    driftPp = +((jpm1y - med1y) / 12).toFixed(2);
+    driftBasis = "one_twelfth_of_1y_spread";
+  }
+  const sdPp = pick("peer_spread_sd_1y_pp");
+  const adjSpreadPp = driftPp != null ? +(spreadPp - driftPp).toFixed(2) : null;
+  const z = adjSpreadPp != null && sdPp != null && sdPp > 0 ? +(adjSpreadPp / sdPp).toFixed(2) : null;
+  let active = false, strong = false, basis = null;
+  if (z != null) {
+    active = z <= JPM_PEER_Z_SETUP; strong = z <= JPM_PEER_Z_STRONG; basis = "z_score";
+  } else if (adjSpreadPp != null) {
+    active = adjSpreadPp <= -JPM_PEER_ADJ_FALLBACK_PP; basis = "drift_adjusted_fallback";
+  }
+  return { spreadPp, driftPp, driftBasis, adjSpreadPp, z, basis, active, strong, peersUsed: med.n, peerMedianPct: med.value };
+}
+
+// ─── CANARIES (card losses · CET1 buffer) ───────────────────────────────────
+// Computed from the numbers when they are present; an upstream label is used
+// only when they are not. All LLM-sourced — null in the engine's fetch-only data.
+function jpmCardCanary(data) {
+  const f = data?.fundamentals || {}, p = data?.positional || {};
+  const nco = f.card_nco_rate_pct ?? p.card_nco_rate_pct ?? null;
+  const guide = f.card_nco_guide_pct ?? p.card_nco_guide_pct ?? null;
+  if (nco == null || guide == null) return { state: f.card_canary ?? p.card_canary ?? null, nco, guide };
+  const d = nco - guide;
+  return { state: d <= JPM_CARD_NCO_DEGRADED_PP ? "intact" : d <= JPM_CARD_NCO_BROKEN_PP ? "degraded" : "broken", nco, guide };
+}
+
+// Guardrail C: the buffer is over JPM's STATED requirement, never a sector headline.
+function jpmCet1Buffer(data) {
+  const f = data?.fundamentals || {}, st = data?.strategic || {}, p = data?.positional || {};
+  const r = f.cet1_ratio_pct ?? st.cet1_ratio_pct ?? p.cet1_ratio_pct ?? null;
+  const q = f.cet1_requirement_pct ?? st.cet1_requirement_pct ?? p.cet1_requirement_pct ?? null;
+  if (r != null && q != null) return Math.round((r - q) * 100);
+  return f.cet1_buffer_bp ?? st.cet1_buffer_bp ?? p.cet1_buffer_bp ?? null;
+}
+
+function jpmBufferCanary(data) {
+  const bp = jpmCet1Buffer(data);
+  if (bp == null) return { state: data?.fundamentals?.buffer_canary ?? data?.positional?.buffer_canary ?? null, bufferBp: null };
+  return { state: bp >= JPM_BUFFER_COMFORT_BP ? "intact" : bp >= JPM_BUFFER_FLOOR_BP ? "degraded" : "broken", bufferBp: bp };
+}
+
+// Guardrail D — jaws = revenue growth − expense growth (pp). Negative jaws are
+// penalized ONLY when core ROTCE has eroded below 18.5%; unknown ROTCE → not
+// penalized, and said so. Identical to jpm-strategy.jsx v1 investmentSpendGate().
+function jpmInvestmentSpendGate(data) {
+  const f = data?.fundamentals || {}, p = data?.positional || {}, st = data?.strategic || {};
+  const pick = k => f[k] ?? p[k] ?? null;
+  const jaws = (a, b) => (a == null || b == null ? null : +(a - b).toFixed(1));
+  const actual = pick("jaws_actual_pp") ?? jaws(pick("revenue_growth_yoy_pct"), pick("expense_growth_yoy_pct"));
+  const guided = pick("jaws_guided_pp") ?? jaws(pick("guided_nii_growth_pct"), pick("guided_expense_growth_pct"));
+  const core = jpmCoreRotceTtm(data) ?? f.core_rotce_last_q_pct ?? st.core_rotce_last_q_pct ?? null;
+  const seen = [actual, guided].filter(v => v != null);
+  if (!seen.length) return { actualPp: actual, guidedPp: guided, penalize: false, state: null, core };
+  if (Math.min(...seen) >= 0) return { actualPp: actual, guidedPp: guided, penalize: false, state: "positive_jaws", core };
+  if (core == null) return { actualPp: actual, guidedPp: guided, penalize: false, state: "negative_jaws_rotce_unknown", core };
+  const eroding = core < JPM_ROTCE_EROSION_FLOOR_PCT;
+  return { actualPp: actual, guidedPp: guided, penalize: eroding, state: eroding ? "returns_eroding" : "franchise_intact", core };
+}
+
+// Guardrail A — reported trailing P/E is a null signal while net significant
+// items exceed 3% of reported TTM EPS, or cannot be established.
+function jpmReportedPeContaminated(data) {
+  const f = data?.fundamentals || {}, st = data?.strategic || {};
+  const eps = f.reported_eps_ttm ?? st.reported_eps_ttm ?? null;
+  const items = f.significant_items_ttm_per_share ?? st.significant_items_ttm_per_share ?? null;
+  if (eps == null || items == null || !(eps > 0)) return true;          // unknown → contaminated
+  return (Math.abs(items) / eps) * 100 > JPM_SIG_ITEMS_NULL_PCT;
+}
+
+// Stress-side release: the franchise is impaired when the CET1 buffer is under
+// 100bp or core ROTCE has fallen below the cost of equity.
+function jpmFranchiseImpaired(data) {
+  const buffer = jpmCet1Buffer(data);
+  const core = jpmCoreRotceTtm(data);
+  return (buffer != null && buffer < JPM_BUFFER_FLOOR_BP) || (core != null && core < JPM_COE_PCT);
+}
+
+// ─── RETURN GATE — identical to evaluateReturnGate() in jpm-strategy.jsx v1 ──
+// Returns { active, side, reason }.
+//   "no_buy"  — implied ROTCE null, or tangible book unverified / stale. FAILS
+//               CLOSED: strategic may not sit on the buy side.
+//   "no_trim" — STRESS regime, franchise intact, and the price not verifiably
+//               discounting more than the bank earns: strategic may not sit on
+//               the trim side.
+//   "neutral" — both hold: strategic is pinned at 0.
+function evaluateJPMReturnGate(data, macro, nowMs = Date.now()) {
+  const impl = resolveJPMImplied(data, nowMs);
+  const regime = resolveJPMRegime(data, macro);
+  const noBuy = impl.impliedPct == null || impl.partial;
+  const absoluteRich = !impl.partial && impl.impliedPct != null && impl.coreRotceTtmPct != null && impl.impliedPct > impl.coreRotceTtmPct;
+  const noTrim = regime.key === "stress" && !jpmFranchiseImpaired(data) && !absoluteRich;
+  const buyReason = impl.impliedPct == null ? "implied_rotce_null" : impl.tbv.stale ? "tbv_stale" : "tbv_unverified";
+  if (noBuy && noTrim) return { active: true, side: "neutral", reason: `${buyReason}+stress_franchise_intact` };
+  if (noBuy) return { active: true, side: "no_buy", reason: buyReason };
+  if (noTrim) return { active: true, side: "no_trim", reason: "stress_franchise_intact" };
+  return { active: false, side: null, reason: null };
+}
+
 // ─── DRAWDOWN-FROM-HIGH HELPER (MSFT/LHX/TMO/NOW compounder primary signal) ──
 // Compounder drawdowns are buys, not warnings.
 function computeDrawdownFromHigh(data) {
@@ -1029,7 +1470,7 @@ export function scoreTactical(data, macro) {
   const isMSFT = archetype === "ai_infra_quality_compounder";
   const isLHX = archetype === "defense_prime_backlog_compounder";
   const isTMO = archetype === "life_sciences_quality_compounder";
-  const isNOW = archetype === "ai_workflow_quality_compounder";            // ← V7.6
+  const isNOW = archetype === "ai_workflow_quality_compounder";            // ← V7.6 (RETAINED — dead code since V8.8, historical re-scoring)
   const isMA = archetype === "payments_network_quality_compounder";        // ← V8.2
   const isISRG = archetype === "surgical_robotics_moat_compounder";        // ← V8.2
   const isRDDT = archetype === "hypergrowth_platform_monetizer";           // ← V8.3 (RETAINED — dead code, historical re-scoring)
@@ -1037,6 +1478,7 @@ export function scoreTactical(data, macro) {
   const isUBER = archetype === "marketplace_demand_aggregator";             // ← V8.5
   const isCVX = archetype === "integrated_major_capital_returner";          // ← V8.6
   const isNVDA = archetype === "ai_compute_platform_cycle_leader";          // ← V8.7
+  const isJPM = archetype === "fortress_franchise_capital_compounder";      // ← V8.8
   const rsi = data.technicals?.rsi14;
   const vix = macro?.vix;
 
@@ -2241,6 +2683,113 @@ export function scoreTactical(data, macro) {
     return { score: clamp(score), notes };
   }
 
+  // ─── JPM TACTICAL (V8.8): BETA-1.0 BANDS + PEER-MEDIAN DISLOCATION + CLASSIFIED HEADLINE MOVES ──
+  if (isJPM) {
+    const reg = resolveJPMRegime(data, macro);
+    const regTag = jpmRegimeTag(reg);
+    const card = jpmCardCanary(data), buf = jpmBufferCanary(data);
+    const canaryBroken = card.state === "broken" || buf.state === "broken";
+
+    // RSI 35/70. Beta ~1.03 — the compounders' amplitudes on CVX's bands.
+    if (rsi != null) {
+      if (rsi < 20)       { score += -50; notes.push(`RSI ${rsi}: JPM extreme oversold — rare washout`); }
+      else if (rsi < 25)  { score += -40; notes.push(`RSI ${rsi}: JPM deeply oversold`); }
+      else if (rsi < 30)  { score += -28; notes.push(`RSI ${rsi}: JPM oversold`); }
+      else if (rsi < 35)  { score += -14; notes.push(`RSI ${rsi}: JPM approaching oversold`); }
+      else if (rsi <= 60) { score += 0;   notes.push(`RSI ${rsi}: JPM normal range`); }
+      else if (rsi < 70)  { score += 4;   notes.push(`RSI ${rsi}: JPM healthy momentum`); }
+      else if (rsi < 75)  { score += 12;  notes.push(`RSI ${rsi}: JPM overbought`); }
+      else if (rsi < 80)  { score += 22;  notes.push(`RSI ${rsi}: JPM extended`); }
+      else                { score += 35;  notes.push(`RSI ${rsi}: JPM extreme — trim bias`); }
+    }
+
+    // Drawdown ladder (setup >12%, strong >20%). A sector-wide drawdown is BETA:
+    // it scores, at a compounder's amplitude, but it is not the signature setup —
+    // the dislocation below is.
+    const dd = computeDrawdownFromHigh(data);
+    if (dd != null) {
+      const ddMag = Math.abs(dd);
+      if (ddMag > 30)      { score += -24; notes.push(`JPM drawdown ${dd.toFixed(1)}%: extreme — 2020 / 2022 territory; max tactical conviction IF both canaries hold`); }
+      else if (ddMag > 20) { score += -18; notes.push(`JPM drawdown ${dd.toFixed(1)}%: deep — high-conviction setup`); }
+      else if (ddMag > 12) { score += -10; notes.push(`JPM drawdown ${dd.toFixed(1)}%: setup territory`); }
+      else if (ddMag > 6)  { score += -3;  notes.push(`JPM drawdown ${dd.toFixed(1)}%: mild`); }
+      else if (ddMag < 3)  { score += 2;   notes.push(`JPM at/near 52w highs`); }
+    }
+
+    // Daily move — noise floor ±1.5%. ★ A session of −3% or worse is a HEADLINE
+    // MOVE and is scored by CLASS (LLM-sourced; null in the engine's fetch-only
+    // data): sector_macro is a buy setup with both canaries unbroken; guidance
+    // is information; credit_event and cyber_legal are assessed, never bought
+    // on sight; sell_side_name (★ Guardrail G) means the story was a JPMorgan
+    // research call, fund or conference — not about JPM the stock — so the move
+    // is unexplained by it. Unclassified scores lightly.
+    const chg = data.price?.change_pct;
+    const klass = data.fundamentals?.headline_class ?? data.tactical?.headline_class ?? null;
+    if (chg != null) {
+      if (chg <= -3) {
+        const sev = chg < -6 ? " (severe)" : "";
+        if (klass === "sector_macro" && !canaryBroken) { const v = chg < -6 ? -8 : -5; score += v; notes.push(`JPM daily ${chg}%${sev}: HEADLINE MOVE classed SECTOR / MACRO with the canaries unbroken — buy setup (${v})`); }
+        else if (klass === "sector_macro")             { notes.push(`JPM daily ${chg}%${sev}: sector / macro move, but a canary is BROKEN — the franchise is the question; scored ZERO`); }
+        else if (klass === "guidance")                 { notes.push(`JPM daily ${chg}%${sev}: HEADLINE MOVE classed GUIDANCE (an NII or expense guide changed) — information, not oversold; scored ZERO`); }
+        else if (klass === "credit_event" || klass === "cyber_legal") { notes.push(`JPM daily ${chg}%${sev}: HEADLINE MOVE classed ${klass.toUpperCase()} — assess the exposure; never bought on sight. Scored ZERO`); }
+        else                                           { score += -2; notes.push(`JPM daily ${chg}%${sev}: headline-size move${klass === "sell_side_name" ? " — the only headline found was a JPMorgan RESEARCH / fund story, which is not about JPM (Guardrail G)" : ", unclassified"} — scored lightly (−2)`); }
+      }
+      else if (chg < -1.5) { score += -2; notes.push(`JPM daily ${chg}%: notable decline`); }
+      else if (chg > 6)    { score += 7;  notes.push(`JPM daily +${chg}%: sharp spike`); }
+      else if (chg > 3)    { score += 4;  notes.push(`JPM daily +${chg}%: strong rally`); }
+      else if (chg > 1.5)  { score += 1;  notes.push(`JPM daily +${chg}%: notable rally`); }
+      else                 { notes.push(`JPM daily ${chg}%: inside the ±1.5% noise band`); }
+    }
+
+    // ★ PEER-MEDIAN DISLOCATION — the signature JPM tactical setup. There is no
+    // twin: the benchmark is the MEDIAN of BAC / WFC / C / GS / MS, and because
+    // JPM's spread to it DRIFTS positive, the read is the spread less its own
+    // trailing mean, in trailing SDs. Thresholds −1.5 / −2.0 MUST match fetch
+    // v4.22's peer_dislocation_active / _strong boundaries.
+    const pd = resolveJPMPeerDislocation(data);
+    if (pd.spreadPp == null) {
+      if (data.cohort_relative || data.tactical) notes.push(`Peer-median spread unavailable (${pd.peersUsed}/5 peers — need ${JPM_PEER_MIN_COUNT}): no dislocation read`);
+    } else if (pd.basis === "z_score") {
+      const s = `JPM ${pd.spreadPp >= 0 ? "+" : ""}${pd.spreadPp}pp vs the ${pd.peersUsed}-peer median (30d), ${pd.adjSpreadPp >= 0 ? "+" : ""}${pd.adjSpreadPp}pp against its own trend = z ${pd.z}`;
+      if (pd.strong)        { score += -12; notes.push(`PEER-MEDIAN DISLOCATION (STRONG): ${s} — high-conviction setup absent a JPM-specific event`); }
+      else if (pd.active)   { score += -8;  notes.push(`PEER-MEDIAN DISLOCATION: ${s} — buy setup absent a JPM-specific event`); }
+      else if (pd.z <= -1)  { score += -2;  notes.push(`${s}: mildly below its own trend`); }
+      else if (pd.z >= 2)   { score += 4;   notes.push(`${s}: outrunning its own trend — stretched`); }
+      else                  { notes.push(`${s}: no dislocation — a sector move with JPM in line is beta, not a setup`); }
+    } else if (pd.basis === "drift_adjusted_fallback") {
+      const s = `JPM ${pd.spreadPp >= 0 ? "+" : ""}${pd.spreadPp}pp vs the ${pd.peersUsed}-peer median (30d), drift-adjusted ${pd.adjSpreadPp >= 0 ? "+" : ""}${pd.adjSpreadPp}pp (no trailing SD — drift from one-twelfth of the 1y spread)`;
+      if (pd.active) { score += -4; notes.push(`PEER-MEDIAN DISLOCATION (INDICATIVE): ${s} — half weight`); }
+      else           { notes.push(`${s}: no dislocation (indicative read)`); }
+    } else {
+      notes.push(`JPM ${pd.spreadPp >= 0 ? "+" : ""}${pd.spreadPp}pp vs the ${pd.peersUsed}-peer median (30d): no trailing drift available — the raw spread is NOT scored (it drifts positive by construction)`);
+    }
+
+    // KBWB vs SPY 30d — the bank factor.
+    const kb = data.factor_flow?.kbwb_vs_spy_30d_pp ?? data.tactical?.kbwb_vs_spy_30d_pp ?? null;
+    if (kb != null) {
+      if (kb > JPM_BANK_FACTOR_PP)       { score += -2; notes.push(`KBWB +${kb.toFixed(1)}pp vs SPY (30d): bank bid active`); }
+      else if (kb < -JPM_BANK_FACTOR_PP) { score += 2;  notes.push(`KBWB ${kb.toFixed(1)}pp vs SPY (30d): rotation out of banks — factor pressure`); }
+    }
+
+    // VIX overlay — in broad fear JPM is the flight-to-quality bank, provided
+    // neither canary is broken.
+    if (vix != null && chg != null) {
+      if (canaryBroken && vix > 25 && chg < -2) { notes.push(`VIX ${vix} + JPM ${chg}% with a canary BROKEN: not bought on VIX alone`); }
+      else if (vix > 35 && chg < -3)            { score += -6; notes.push(`VIX ${vix} + JPM ${chg}%: broad fear — collateral damage on the fortress balance sheet`); }
+      else if (vix > 25 && chg < -2)            { score += -3; notes.push(`VIX ${vix} + JPM ${chg}%: elevated fear pressure`); }
+    }
+
+    if (reg.key === "stress") notes.push(`Credit regime ${regTag}: tactical carries 15% — the strategic layer and its return gate decide`);
+    else if (reg.key === "base") notes.push(`Credit regime driver missing — base triple`);
+
+    // Earnings window — the LLM half halves tactical conviction inside 10 days
+    // (every holding's convention); the engine notes it when the flag is present.
+    const ew = data.fundamentals?.earnings_window_active ?? data.tactical?.earnings_window_active ?? null;
+    if (ew === true) notes.push(`EARNINGS WINDOW ACTIVE — binary event; LLM half-sizes tactical conviction (peer prints land the same week)`);
+
+    return { score: clamp(score), notes };
+  }
+
   // ─── GENERIC TACTICAL (fallback — currently no consumers as all archetypes have dedicated paths) ──
   if (rsi != null) {
     if (rsi < 20)      { score += -60; notes.push(`RSI ${rsi}: severely oversold`); }
@@ -2285,7 +2834,7 @@ export function scorePositional(data, macro) {
   const isMSFT = archetype === "ai_infra_quality_compounder";
   const isLHX = archetype === "defense_prime_backlog_compounder";
   const isTMO = archetype === "life_sciences_quality_compounder";
-  const isNOW = archetype === "ai_workflow_quality_compounder";            // ← V7.6
+  const isNOW = archetype === "ai_workflow_quality_compounder";            // ← V7.6 (RETAINED — dead code since V8.8, historical re-scoring)
   const isMA = archetype === "payments_network_quality_compounder";        // ← V8.2
   const isISRG = archetype === "surgical_robotics_moat_compounder";        // ← V8.2
   const isRDDT = archetype === "hypergrowth_platform_monetizer";           // ← V8.3 (RETAINED — dead code, historical re-scoring)
@@ -2293,6 +2842,7 @@ export function scorePositional(data, macro) {
   const isUBER = archetype === "marketplace_demand_aggregator";             // ← V8.5
   const isCVX = archetype === "integrated_major_capital_returner";          // ← V8.6
   const isNVDA = archetype === "ai_compute_platform_cycle_leader";          // ← V8.7
+  const isJPM = archetype === "fortress_franchise_capital_compounder";      // ← V8.8
 
   const ma = data.technicals?.ma_signal;
   if (ma) {
@@ -2376,6 +2926,13 @@ export function scorePositional(data, macro) {
       // at reduced amplitude; the two canaries and the coverage ratio decide.
       const m = { "above_both_golden": 0, "above_both": 0, "above_50_below_200": -7, "above_200_below_50": -4, "below_both": -18, "below_both_death": -28 };
       if (m[ma] != null) { score += m[ma]; notes.push(`NVDA MA: ${ma} (${m[ma] !== 0 ? (m[ma] > 0 ? "+" : "") + m[ma] : "normal trend"})`); }
+    } else if (isJPM) {
+      // CVX's dampened map, not the compounders' full one. A trend break in a
+      // bank is usually the credit cycle or the curve moving — which may be
+      // information — rather than a fear cycle on an annuity. Buy the break at
+      // reduced amplitude; the two canaries and the return gate decide.
+      const m = { "above_both_golden": 0, "above_both": 0, "above_50_below_200": -6, "above_200_below_50": -3, "below_both": -15, "below_both_death": -22 };
+      if (m[ma] != null) { score += m[ma]; notes.push(`JPM MA: ${ma} (${m[ma] !== 0 ? (m[ma] > 0 ? "+" : "") + m[ma] : "normal trend"})`); }
     } else {
       const m = { "above_both_golden": 15, "above_both": 10, "above_50_below_200": -5, "above_200_below_50": 5, "below_both": -10, "below_both_death": -15 };
       if (m[ma] != null) { score += m[ma]; notes.push(`MA: ${ma} (${m[ma] > 0 ? "+" : ""}${m[ma]})`); }
@@ -2576,6 +3133,17 @@ export function scorePositional(data, macro) {
       else if (w52 > 30) { score += -16; notes.push(`NVDA 52w: ${w52}% — real drawdown, buy interest if the canaries hold`); }
       else if (w52 > 15) { score += -26; notes.push(`NVDA 52w: ${w52}% — major drawdown — verify gross margin and the capex-guide trajectory`); }
       else               { score += -35; notes.push(`NVDA 52w: ${w52}% — at/near lows — trough entries are the framework's buy signal IF the franchise is intact; the gate, not the price, decides`); }
+    } else if (isJPM) {
+      // CVX's dampened ladder (−30 floor). A 52w low in a bank can be the
+      // credit cycle being priced; the canaries, not the price, decide
+      // conviction — and in STRESS the strategic layer carries the read.
+      if (w52 > 95)      { score += 0;   notes.push(`JPM 52w: ${w52}% — at highs`); }
+      else if (w52 > 85) { score += 0;   notes.push(`JPM 52w: ${w52}% — near highs`); }
+      else if (w52 > 70) { score += -2;  notes.push(`JPM 52w: ${w52}% — mild pullback`); }
+      else if (w52 > 50) { score += -6;  notes.push(`JPM 52w: ${w52}% — meaningful pullback`); }
+      else if (w52 > 30) { score += -14; notes.push(`JPM 52w: ${w52}% — real drawdown, buy interest if the canaries hold`); }
+      else if (w52 > 15) { score += -22; notes.push(`JPM 52w: ${w52}% — major drawdown — verify card losses and the CET1 buffer`); }
+      else               { score += -30; notes.push(`JPM 52w: ${w52}% — at/near lows — the franchise gets cheap in a panic; the return gate, not the price, decides`); }
     } else {
       if (w52 < 5)       { score += -30; notes.push(`52w: ${w52}% — extreme low`); }
       else if (w52 < 10) { score += -20; notes.push(`52w: ${w52}% — near lows`); }
@@ -2735,6 +3303,13 @@ export function scorePositional(data, macro) {
       else if (pctFromSMA < -6)  { score += -3;  notes.push(`NVDA ${pctFromSMA.toFixed(1)}% below SMA50 — pullback`); }
       else if (pctFromSMA > 20)  { score += 6;   notes.push(`NVDA ${pctFromSMA.toFixed(1)}% above SMA50 — extended (beta-2.1 band)`); }
       else if (pctFromSMA > 12)  { score += 2;   notes.push(`NVDA ${pctFromSMA.toFixed(1)}% above SMA50 — trending up`); }
+    } else if (isJPM) {
+      // Beta-1.0 bands: −12/−6/−3 down, +12/+7 up (6% below SMA50 is oversold on this name).
+      if (pctFromSMA < -12)      { score += -12; notes.push(`JPM ${pctFromSMA.toFixed(1)}% below SMA50 — stretched down`); }
+      else if (pctFromSMA < -6)  { score += -6;  notes.push(`JPM ${pctFromSMA.toFixed(1)}% below SMA50 — oversold for this name`); }
+      else if (pctFromSMA < -3)  { score += -2;  notes.push(`JPM ${pctFromSMA.toFixed(1)}% below SMA50 — pullback`); }
+      else if (pctFromSMA > 12)  { score += 6;   notes.push(`JPM ${pctFromSMA.toFixed(1)}% above SMA50 — extended`); }
+      else if (pctFromSMA > 7)   { score += 2;   notes.push(`JPM ${pctFromSMA.toFixed(1)}% above SMA50 — trending up`); }
     } else {
       if (pctFromSMA < -15)      { score += -10; notes.push(`${pctFromSMA.toFixed(1)}% below SMA50`); }
       else if (pctFromSMA < -8)  { score += -5;  }
@@ -4038,6 +4613,127 @@ export function scorePositional(data, macro) {
     }
   }
 
+  // ─── JPM POSITIONAL (V8.8): JAWS + TWO CANARIES + CAPITAL DEPLOYMENT, EVERY MOVE CLASSIFIED ──
+  // ★ ARCHITECTURAL RULE FOR THIS ARCHETYPE: a bank's headline numbers mislead
+  //   in both directions, so nothing here is read on sight. NII is scored
+  //   EX-MARKETS only (B); expense growth is scored only through the jaws and
+  //   only when returns are eroding (D); a CET1 decline and a reserve build are
+  //   CLASSIFIED before they count (C, E); Markets and IB fees are reported and
+  //   never extrapolated; reported EPS is not scored (A).
+  //   Everything below is LLM-sourced and null-safe — the engine's fetch-only
+  //   data carries the factor read and the regime, not the prints.
+  if (isJPM) {
+    const regP = resolveJPMRegime(data, macro);
+    const fP = data.fundamentals || {};
+    const pP = data.positional || {};
+    const pick = k => fP[k] ?? pP[k] ?? null;
+
+    // KBWB vs SPY 30d — the bank factor.
+    if (data.factor_flow?.kbwb_vs_spy_30d_pp != null) {
+      const x = data.factor_flow.kbwb_vs_spy_30d_pp;
+      if (x > JPM_BANK_FACTOR_PP)       { score += -2; notes.push(`KBWB +${x.toFixed(1)}pp vs SPY (30d): bank bid — JPM tailwind`); }
+      else if (x < -JPM_BANK_FACTOR_PP) { score += 2;  notes.push(`KBWB ${x.toFixed(1)}pp vs SPY (30d): rotation out of banks`); }
+    }
+
+    // ★ GUARDRAIL B — NII EX-MARKETS only. Markets NII is trading funding that
+    // nets against Markets revenue; total NII is reported and never scored.
+    const niiTrend = pick("nii_guide_trend");
+    if (niiTrend) {
+      const t = String(niiTrend).toLowerCase();
+      if (t === "raised")    { score += -5; notes.push(`NII ex-Markets guide RAISED — the core earnings read improving`); }
+      else if (t === "held") { notes.push(`NII ex-Markets guide HELD`); }
+      else if (t === "cut")  { score += 8;  notes.push(`NII ex-Markets guide CUT — the deposit franchise repricing against the bank`); }
+    }
+    const niiX = pick("nii_ex_markets_growth_yoy_pct");
+    if (niiX != null) {
+      if (niiX > 5)      { score += -2; notes.push(`NII ex-Markets +${niiX.toFixed(1)}% YoY: growing`); }
+      else if (niiX < 0) { score += 4;  notes.push(`NII ex-Markets ${niiX.toFixed(1)}% YoY: contracting`); }
+      else               { notes.push(`NII ex-Markets +${niiX.toFixed(1)}% YoY: flat to modest`); }
+    }
+    if (pick("nii_total_last_q_busd") != null) notes.push(`Total NII $${pick("nii_total_last_q_busd")}B: includes Markets funding — reported, NOT SCORED (Guardrail B)`);
+
+    // ★ GUARDRAIL D — THE JAWS, through the investment-spend gate. JPM always
+    // guides expense up; spending while earning 20% is the franchise working.
+    // Negative jaws are penalized only when core ROTCE has eroded below 18.5%.
+    const sg = jpmInvestmentSpendGate(data);
+    if (sg.state) {
+      const jStr = [sg.actualPp != null ? `actual ${sg.actualPp >= 0 ? "+" : ""}${sg.actualPp}pp` : null, sg.guidedPp != null ? `guided ${sg.guidedPp >= 0 ? "+" : ""}${sg.guidedPp}pp` : null].filter(Boolean).join(", ");
+      if (sg.state === "positive_jaws")        { score += -3; notes.push(`Jaws ${jStr}: positive operating leverage`); }
+      else if (sg.state === "returns_eroding") { score += 8;  notes.push(`Jaws ${jStr} with core ROTCE ${sg.core}% BELOW ${JPM_ROTCE_EROSION_FLOOR_PCT}% — investment spend no longer covered by returns. Penalized (Guardrail D).`); }
+      else if (sg.state === "franchise_intact") { notes.push(`Jaws ${jStr} with core ROTCE ${sg.core}% ≥ ${JPM_ROTCE_EROSION_FLOOR_PCT}%: investment spend at above-target returns — NOT penalized (Guardrail D)`); }
+      else                                     { notes.push(`Jaws ${jStr}, core ROTCE unknown — NOT penalized until returns are shown to be eroding (Guardrail D)`); }
+    }
+    const expTrend = pick("expense_guide_trend");
+    if (expTrend && String(expTrend).toLowerCase() === "raised") notes.push(`Expense guide RAISED: read only through the jaws above — never scored on its own`);
+
+    // ★★ CANARY ONE — card net charge-offs against the full-year guide.
+    const card = jpmCardCanary(data);
+    if (card.state) {
+      const cStr = card.nco != null && card.guide != null ? ` ${card.nco.toFixed(2)}% vs ~${card.guide.toFixed(1)}% guide` : "";
+      if (card.state === "intact")        { score += -3; notes.push(`Card NCO canary INTACT${cStr}`); }
+      else if (card.state === "degraded") { score += 6;  notes.push(`Card NCO canary DEGRADED${cStr} (>25bp over guide) — confirm over two quarters; Q1/Q2 run seasonally high`); }
+      else if (card.state === "broken")   { score += 16; notes.push(`Card NCO canary BROKEN${cStr} (>50bp over guide) — consumer credit turning. THESIS-LEVEL.`); }
+    }
+
+    // ★★ CANARY TWO — CET1 buffer over JPM's STATED requirement (Guardrail C:
+    // never a sector headline about capital relief).
+    const buf = jpmBufferCanary(data);
+    if (buf.state) {
+      const bStr = buf.bufferBp != null ? ` ${buf.bufferBp}bp over requirement` : "";
+      if (buf.state === "intact")        { score += -2; notes.push(`CET1 buffer canary INTACT${bStr} (≥${JPM_BUFFER_COMFORT_BP}bp)`); }
+      else if (buf.state === "degraded") { score += 5;  notes.push(`CET1 buffer canary DEGRADED${bStr} (${JPM_BUFFER_FLOOR_BP}–${JPM_BUFFER_COMFORT_BP}bp) — deployment capacity narrowing`); }
+      else if (buf.state === "broken")   { score += 14; notes.push(`CET1 buffer canary BROKEN${bStr} (<${JPM_BUFFER_FLOOR_BP}bp) — the fortress is not one. THESIS-LEVEL.`); }
+    }
+
+    // ★ GUARDRAIL C — a CET1 decline is CLASSIFIED. RWA growth from lending is
+    // deployment; only losses are deterioration.
+    const cetClass = pick("cet1_change_class");
+    if (cetClass === "losses")       { score += 6; notes.push(`CET1 change classed LOSSES — capital consumed by credit or marks. Deterioration.`); }
+    else if (cetClass)               { notes.push(`CET1 change classed ${String(cetClass).toUpperCase()} — not deterioration (Guardrail C)`); }
+
+    // ★ GUARDRAIL E — a reserve build is CLASSIFIED. Prudence is a franchise
+    // signal; only a specific credit problem is deterioration.
+    const resClass = pick("reserve_build_class");
+    if (resClass === "specific_credit") { score += 6; notes.push(`Reserve build classed SPECIFIC CREDIT — a named exposure, not prudence. Deterioration.`); }
+    else if (resClass && resClass !== "none") { notes.push(`Reserve ${resClass === "release" ? "RELEASE" : `build classed ${String(resClass).toUpperCase()}`} — not scored as deterioration (Guardrail E)`); }
+
+    // Capital deployment — the catalyst. A pause with the buffer comfortable is
+    // the catalyst absent; a pause with the buffer narrowing is prudence.
+    const pace = pick("buyback_pace");
+    if (pace) {
+      const p = String(pace).toLowerCase();
+      if (p === "accelerating")  { score += -4; notes.push(`Net repurchases ACCELERATING — excess capital being returned`); }
+      else if (p === "steady")   { notes.push(`Net repurchases steady`); }
+      else if (p === "slowing")  { score += 1;  notes.push(`Net repurchases slowing`); }
+      else if (p === "paused")   {
+        if (buf.state === "degraded" || buf.state === "broken") notes.push(`Net repurchases PAUSED with the CET1 buffer ${buf.state} — prudence, not scored twice`);
+        else { score += 3; notes.push(`Net repurchases PAUSED${pick("excess_capital_busd") != null ? ` with ~$${pick("excess_capital_busd")}B of stated excess capital` : ""} — the deployment catalyst is absent`); }
+      }
+    }
+
+    // EPS revisions — a cut driven by a raised EXPENSE guide is Guardrail D
+    // again: not scored while the franchise earns above 18.5%.
+    const r90 = pick("eps_revisions_90d_pct");
+    if (r90 != null) {
+      const driver = pick("revisions_driver");
+      if (driver === "expense_guide" && r90 < 0 && sg.state !== "returns_eroding") {
+        notes.push(`EPS revisions ${r90.toFixed(1)}% (90d): driven by the expense guide — investment spend, NOT scored (Guardrail D)`);
+      } else if (r90 > 3)  { score += -3; notes.push(`EPS revisions +${r90.toFixed(1)}% (90d): upward`); }
+      else if (r90 < -3)   { score += 3;  notes.push(`EPS revisions ${r90.toFixed(1)}% (90d): downward${driver ? ` (${driver})` : ""}`); }
+    }
+
+    // Markets and IB fees — reported, never extrapolated.
+    const mk = pick("markets_revenue_growth_yoy_pct"), ib = pick("ib_fees_growth_yoy_pct");
+    if (mk != null || ib != null) notes.push(`Markets ${mk != null ? `${mk >= 0 ? "+" : ""}${mk}%` : "—"} / IB fees ${ib != null ? `${ib >= 0 ? "+" : ""}${ib}%` : "—"} YoY: reported, never extrapolated — not scored`);
+
+    // ★ GUARDRAIL A — significant items.
+    const sig = pick("significant_items_last_q_busd");
+    if (sig != null && sig !== 0) notes.push(`Significant items $${sig}B last quarter: reported EPS not scored — core only (Guardrail A)`);
+
+    if (regP.key === "stress")     notes.push(`Credit regime ${jpmRegimeTag(regP)}: the prints are the cycle talking — positional carries 30%`);
+    else if (regP.key === "base")  notes.push(`Credit regime driver missing — base triple`);
+  }
+
   return { score: clamp(score), notes };
 }
 
@@ -4060,7 +4756,7 @@ export function scoreStrategic(data, macro) {
   const isMSFT = archetype === "ai_infra_quality_compounder";
   const isLHX = archetype === "defense_prime_backlog_compounder";
   const isTMO = archetype === "life_sciences_quality_compounder";
-  const isNOW = archetype === "ai_workflow_quality_compounder";            // ← V7.6
+  const isNOW = archetype === "ai_workflow_quality_compounder";            // ← V7.6 (RETAINED — dead code since V8.8, historical re-scoring)
   const isMA = archetype === "payments_network_quality_compounder";        // ← V8.2
   const isISRG = archetype === "surgical_robotics_moat_compounder";        // ← V8.2
   const isRDDT = archetype === "hypergrowth_platform_monetizer";           // ← V8.3 (RETAINED — dead code, historical re-scoring)
@@ -4068,6 +4764,7 @@ export function scoreStrategic(data, macro) {
   const isUBER = archetype === "marketplace_demand_aggregator";             // ← V8.5
   const isCVX = archetype === "integrated_major_capital_returner";          // ← V8.6
   const isNVDA = archetype === "ai_compute_platform_cycle_leader";          // ← V8.7
+  const isJPM = archetype === "fortress_franchise_capital_compounder";      // ← V8.8
 
   if (isIBIT) {
     const phaseInfo = getHalvingPhase();
@@ -5741,6 +6438,145 @@ export function scoreStrategic(data, macro) {
     return { score: clamp(score), notes };
   }
 
+  // ─── JPM STRATEGIC (V8.8): IMPLIED ROTCE ON A VERIFIED TANGIBLE BOOK + PEER-MEDIAN PREMIUM + RETURN GATE ──
+  if (isJPM) {
+    const reg = resolveJPMRegime(data, macro);
+    const impl = resolveJPMImplied(data);
+    const fS = data.fundamentals || {};
+    const sS = data.strategic || {};
+    const pick = k => fS[k] ?? sS[k] ?? null;
+    const impaired = jpmFranchiseImpaired(data);
+
+    // ★★ GUARDRAIL A — reported trailing P/E is NEVER scored. Reported EPS
+    // carries significant items in both directions (a $4.6B Visa gain in Q2
+    // 2026; securities losses in Q3). Core trailing P/E is context when the LLM
+    // supplies it.
+    const pe = data.valuation?.trailingPE;
+    if (pe != null && pe > 0) {
+      notes.push(`Reported trailing P/E ${pe.toFixed(1)}x: NOT SCORED — ${jpmReportedPeContaminated(data) ? "significant items contaminate reported EPS (or cannot be established)" : "clean this period; still secondary to implied ROTCE"}`);
+    }
+    const corePe = pick("core_trailing_pe");
+    if (corePe != null) notes.push(`Core trailing P/E ${corePe.toFixed(1)}x (ex significant items): context`);
+
+    // ★ IMPLIED ROTCE — the flagship. What return does the price discount, and
+    // does the franchise earn it? Scored ONLY on a verified tangible book.
+    const tbv = impl.tbv;
+    const tbvStr = tbv.value != null ? `tangible book $${tbv.value.toFixed(2)}${tbv.periodEnd ? ` @${tbv.periodEnd}` : ""} [${tbv.basis}${tbv.stale ? ", STALE" : ""}]` : "tangible book unavailable";
+    if (impl.impliedPct == null) {
+      notes.push(`Implied ROTCE: UNAVAILABLE (${tbvStr}) — the flagship lens cannot be read`);
+    } else {
+      const lineStr = `P/TBV ${impl.pTbv.toFixed(2)}x → implied ROTCE ${impl.impliedPct.toFixed(1)}% at COE ${JPM_COE_PCT}% / g ${JPM_GROWTH_PCT}% (${impl.impliedLowCoePct?.toFixed(1)}% at COE 9, ${impl.impliedHighCoePct?.toFixed(1)}% at COE 11); ${tbvStr}`;
+      const lines = `buy line ${impl.buyLinePrice != null ? "$" + impl.buyLinePrice.toFixed(0) : "—"} (${JPM_ROTCE_TARGET_PCT}%)${impl.trimLinePrice != null ? `, trim line $${impl.trimLinePrice.toFixed(0)} (core ROTCE ${impl.coreRotceTtmPct}%)` : ", trim line needs core ROTCE (LLM-sourced)"}`;
+      if (impl.partial) {
+        notes.push(`${lineStr} — PARTIAL (tangible book not verified): reported for the record, NOT SCORED in either direction`);
+      } else if (impl.zone === "strong_buy") { score += -30; notes.push(`${lineStr}: STRONG BUY — the price discounts less than ${JPM_ROTCE_STRONG_BUY_PCT}% (${lines})`); }
+      else if (impl.zone === "buy")          { score += -20; notes.push(`${lineStr}: BUY — at or below the through-the-cycle target (${lines})`); }
+      else if (impl.zone === "lean_buy")     { score += -8;  notes.push(`${lineStr}: LEAN BUY — within ${JPM_LEAN_BUY_BAND_PP}pp of the target (${lines})`); }
+      else if (impl.zone === "rich") {
+        const over = impl.impliedPct - impl.coreRotceTtmPct;
+        const v = over > 2 ? 25 : 15;
+        score += v; notes.push(`${lineStr}: RICH — the price discounts ${over.toFixed(1)}pp MORE than the ${impl.coreRotceTtmPct}% the franchise earns (${lines})`);
+      }
+      else { notes.push(`${lineStr}: FAIR — between the target and ${impl.coreRotceTtmPct != null ? `the ${impl.coreRotceTtmPct}% the franchise earns` : "what the franchise earns (core ROTCE not in the engine's data — the RICH read is the LLM's)"} (${lines})`); }
+    }
+
+    // Premium to the peer-median P/TBV — SECONDARY, and never read on its own:
+    // conditioned on the ROTCE lead and the regime.
+    const prem = resolveJPMPremium(data, macro);
+    if (prem.premiumPct != null) {
+      const pStr = `JPM P/TBV ${prem.premiumPct >= 0 ? "+" : ""}${prem.premiumPct}% vs the ${prem.peersUsed}-peer median ${prem.peerMedianPTbv}x`;
+      const leadStr = prem.rotceLeadPp != null ? `ROTCE lead ${prem.rotceLeadPp >= 0 ? "+" : ""}${prem.rotceLeadPp}pp` : "ROTCE lead unknown";
+      if (prem.zone === "compressed")                  { score += -8; notes.push(`${pStr}: COMPRESSED with the ${leadStr} intact — buy bias (secondary)`); }
+      else if (prem.zone === "compressed_unconfirmed") { notes.push(`${pStr}: compressed, ${leadStr} — UNCONFIRMED, not scored`); }
+      else if (prem.zone === "earned_compression")     { notes.push(`${pStr}: compressed because the ${leadStr} has shrunk — the market is right; no signal`); }
+      else if (prem.zone === "stretched")              { score += 5;  notes.push(`${pStr}: STRETCHED (>${JPM_PREMIUM_STRETCHED_PCT}%, ${leadStr}) — small trim bias (secondary; v1 bands)`); }
+      else if (prem.zone === "flight_to_quality")      { notes.push(`${pStr}: stretched IN STRESS — flight to quality, not richness; scored ZERO`); }
+      else                                             { notes.push(`${pStr}: normal (${leadStr})`); }
+    } else if (data.cohort_valuation) {
+      notes.push(`Peer-median P/TBV premium unavailable (${prem.peersUsed}/5 peers usable — need ${JPM_PEER_MIN_COUNT})`);
+    }
+
+    // Forward P/E on core EPS — CONTEXT. While core ROTCE runs above target the
+    // multiple sits on above-target returns, so a low reading is not scored.
+    const fpe = pick("forward_pe_fy1") ?? (data.price?.current != null && pick("fy1_eps_consensus") > 0 ? +(data.price.current / pick("fy1_eps_consensus")).toFixed(1) : null);
+    if (fpe != null && fpe > 0) {
+      const peakContext = impl.coreRotceTtmPct == null || impl.coreRotceTtmPct > JPM_ROTCE_TARGET_PCT + JPM_LEAN_BUY_BAND_PP;
+      if (fpe > 15)                       { score += 3;  notes.push(`Forward P/E ${fpe.toFixed(1)}x vs ${JPM_FWD_PE_10Y_AVG}x 10y average: rich — context`); }
+      else if (fpe < 11 && !peakContext)  { score += -3; notes.push(`Forward P/E ${fpe.toFixed(1)}x vs ${JPM_FWD_PE_10Y_AVG}x 10y average: value on near-target returns — context`); }
+      else                                { notes.push(`Forward P/E ${fpe.toFixed(1)}x vs ${JPM_FWD_PE_10Y_AVG}x 10y average${peakContext ? " — sits on above-target (or unknown) returns: a low multiple is not scored" : ": fair"}`); }
+    }
+
+    // ★ GUARDRAIL C — capital rules are read on JPM's OWN quantified requirement,
+    // never the sector headline. Sector relief is not JPM relief.
+    const ruleStatus = pick("capital_rule_status");
+    const req = pick("cet1_requirement_pct"), req28 = pick("cet1_requirement_2028_pct");
+    if (ruleStatus === "final_quantified" && req != null && req28 != null) {
+      const d = +(req28 - req).toFixed(2);
+      if (d <= -0.25)     { score += -3; notes.push(`Capital rules, JPM's own figure: requirement ${req}% → ${req28}% in 2028 (${d}pp) — deployment capacity rises`); }
+      else if (d >= 0.25) { score += 3;  notes.push(`Capital rules, JPM's own figure: requirement ${req}% → ${req28}% in 2028 (+${d}pp) — capacity falls, whatever the sector headline says`); }
+      else                { notes.push(`Capital rules, JPM's own figure: requirement ${req}% → ${req28}% in 2028 — little change`); }
+    } else if (ruleStatus) {
+      notes.push(`Capital rules ${String(ruleStatus).replace(/_/g, " ")}: JPM has not quantified its own requirement — the sector headline is NOT scored (Guardrail C)`);
+    }
+
+    // Buybacks — NET share count YoY (NEGATIVE = buyback). The portfolio criterion.
+    const scYoY = pick("share_count_change_yoy_pct");
+    if (scYoY != null) {
+      if (scYoY <= -2)        { score += -5; notes.push(`Share count ${scYoY.toFixed(1)}% YoY: strong buyback — meets the portfolio criterion`); }
+      else if (scYoY <= -0.5) { score += -3; notes.push(`Share count ${scYoY.toFixed(1)}% YoY: meets the criterion`); }
+      else if (scYoY <= 0.5)  { score += 0;  notes.push(`Share count ${scYoY >= 0 ? "+" : ""}${scYoY.toFixed(1)}% YoY: flat — below the criterion`); }
+      else                    { score += 4;  notes.push(`Share count +${scYoY.toFixed(1)}% YoY: dilutive`); }
+    }
+
+    // Insiders — plan-based selling is a note; non-plan selling a small headwind.
+    if (pick("insider_net_selling_90d") === true) {
+      if (pick("insider_plan_based") === false) { score += 2; notes.push(`Insider net selling (90d), NOT plan-based — small headwind`); }
+      else                                      { notes.push(`Insider net selling (90d): plan-based — reported, not scored`); }
+    }
+
+    // ★ GUARDRAIL F — succession is a falsifier watch, never a score input.
+    const succ = pick("succession_status");
+    if (succ && succ !== "stable") notes.push(`Succession ${String(succ).replace(/_/g, " ")}: WATCHED, NOT SCORED — trim only if the franchise metrics weaken after the handover (Guardrail F)`);
+
+    // Dividend yield — an ordinary bank yield; reported, not scored.
+    const dy = data.valuation?.dividendYield;
+    if (dy != null) notes.push(`Dividend yield ${dy}%: reported, not scored`);
+
+    // VIX overlay — panic is a buy on the flight-to-quality bank unless the
+    // franchise itself is impaired.
+    const vixS = macro?.vix;
+    if (vixS != null) {
+      if (impaired && vixS > 25)  { notes.push(`VIX ${vixS} with the franchise IMPAIRED: fear may be about JPM — not scored`); }
+      else if (vixS > 35)         { score += -4; notes.push(`VIX ${vixS}: panic — the buyer of last resort on sale`); }
+      else if (vixS > 25)         { score += -1; notes.push(`VIX ${vixS}: elevated fear`); }
+    }
+
+    // ★★ RETURN GATE. Rides the archetype-agnostic cycle_gate_* flags CVX and
+    // NVDA set, so the same clamp is applied to the BLENDED score in
+    // blendScores() — which gains one case for this archetype: "neutral".
+    const gate = evaluateJPMReturnGate(data, macro);
+    const regTag = jpmRegimeTag(reg);
+    if (gate.active) {
+      const buyWhy = impl.impliedPct == null ? "implied ROTCE cannot be computed" : tbv.stale ? `tangible book is STALE (${tbv.ageDays ?? "?"}d — a print has been missed)` : `tangible book is NOT VERIFIED (${tbv.basis ?? "no source"})`;
+      const trimWhy = `STRESS regime (${regTag}) with the franchise intact — a provisioning quarter or a flight-to-quality premium is not a reason to sell`;
+      if (gate.side === "no_buy") {
+        notes.push(`⛔ RETURN GATE (buy side closed: ${buyWhy}) — strategic ${score} floored at 0. The model does not buy a multiple of a book it cannot verify.`);
+        score = Math.max(score, 0);
+      } else if (gate.side === "no_trim") {
+        notes.push(`⛔ RETURN GATE (trim side closed: ${trimWhy}) — strategic ${score} capped at 0.`);
+        score = Math.min(score, 0);
+      } else {
+        notes.push(`⛔ RETURN GATE (both sides closed: ${buyWhy}; ${trimWhy}) — strategic ${score} pinned at 0.`);
+        score = 0;
+      }
+      return { score: clamp(score), notes, cycle_gate_active: true, cycle_gate_side: gate.side };
+    }
+    if (reg.key === "stress" && impaired) notes.push(`STRESS regime (${regTag}) but the franchise is IMPAIRED (CET1 buffer < ${JPM_BUFFER_FLOOR_BP}bp or core ROTCE < ${JPM_COE_PCT}%) — the trim side of the return gate is RELEASED`);
+    else if (reg.key === "stress")        notes.push(`STRESS regime (${regTag}): the price verifiably discounts more than the franchise earns — the trim side of the return gate is RELEASED`);
+
+    return { score: clamp(score), notes };
+  }
+
   // ─── GENERIC STRATEGIC (fallback — currently only consumed by ASML) ──────
   const pe = data.valuation?.trailingPE;
   if (pe != null && pe > 0) {
@@ -5866,6 +6702,9 @@ export function computeDeterministicScores(data, macro) {
   } else if (data._archetype === "ai_compute_platform_cycle_leader") {
     const r = computeNVDARegimeWeights(data);
     weights = r.weights; regime = r.regime; regimeDriver = r.driver; regimeBasis = "guided_sequential_growth_pct";
+  } else if (data._archetype === "fortress_franchise_capital_compounder") {
+    const r = computeJPMRegimeWeights(data, macro);
+    weights = r.weights; regime = r.regime; regimeDriver = r.driver; regimeBasis = "hy_oas_bp";
   }
 
   const composite = Math.round(
@@ -5895,9 +6734,13 @@ export function computeDeterministicScores(data, macro) {
                   // triple at both extremes; numeric — regimeDriver = guided sequential
                   // growth %; "base_stale" = fetch v4.21's per-print guide predates the
                   // last print and the driver was withheld).
+                  // JPM: benign|normal|stress_level|stress_velocity|stress_both|base (V8.8,
+                  // LIN's triple; numeric — regimeDriver = HY OAS in bp; the stress
+                  // suffix names the leg that fired — level > 450bp, velocity ≥ +100bp
+                  // over 90 days, or both; "base" = no HY OAS reading).
     regimePmi,    // numeric geo-weighted PMI used to choose regime (LIN only — kept for contract stability)
     regimeDriver, // V8.1 — numeric driver behind the regime choice (PMI / real rate / pp / %)
-    regimeBasis,  // V8.1/V8.2/V8.4 — "pmi" | "real_rate" | "ita_vs_spy_30d_pp" | "xbi_90d_return_pct" | "duopoly_vs_spy_pp" | "ihi_vs_spy_30d_pp" | "xlc_vs_spy_30d_pp" | "federal_authorization_status" | "av_supply_regime_state" | "brent_vs_70_deck_pct" | "guided_sequential_growth_pct"
+    regimeBasis,  // V8.1/V8.2/V8.4 — "pmi" | "real_rate" | "ita_vs_spy_30d_pp" | "xbi_90d_return_pct" | "duopoly_vs_spy_pp" | "ihi_vs_spy_30d_pp" | "xlc_vs_spy_30d_pp" | "federal_authorization_status" | "av_supply_regime_state" | "brent_vs_70_deck_pct" | "guided_sequential_growth_pct" | "hy_oas_bp"
     allNotes: [...tactical.notes, ...positional.notes, ...strategic.notes],
   };
 }
@@ -5949,9 +6792,13 @@ export function blendScores(deterministic, llm, weights, archetype) {
   // score, same flag-driven pattern: only the CVX (V8.6) and NVDA (V8.7)
   // branches set cycle_gate_* — the clamp itself is archetype-agnostic.
   // "no_buy" (windfall) floors at 0; "no_trim" (trough) caps at 0.
+  // V8.8: JPM's RETURN GATE rides the same flags — "no_buy" is an unverified
+  // tangible book, "no_trim" a stress regime with the franchise intact — and
+  // adds a third side, "neutral" (both at once), which pins the score at 0.
   const cycleSide = deterministic.strategic?.cycle_gate_active === true ? deterministic.strategic.cycle_gate_side : null;
   if (cycleSide === "no_buy") strategic = Math.max(strategic, 0);
   else if (cycleSide === "no_trim") strategic = Math.min(strategic, 0);
+  else if (cycleSide === "neutral") strategic = 0;
 
   // Use deterministic.weights if provided (for LIN regime-conditional weights)
   const w = weights || deterministic.weights || { t: 0.25, p: 0.35, s: 0.40 };
