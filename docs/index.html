@@ -139,11 +139,24 @@
     // holding accent and signal colour is 322 or more. All far clear of the
     // ~120 same-colour floor — the most separated accent on the map. An ADD, so
     // no colour leaves and no historical rows fall back.
+    //
+    // Accent note (v8.9.0, NOW → JPM): JPM is #ff41ff, the jpm-strategy.jsx v1
+    // accent, used UNCHANGED. Same redmean metric: its nearest neighbours are
+    // UBER #eb92c5 at 185 and TMO #a06bc8 at 198; the nearest signal colours
+    // are the TRIM red #ff6b6b at 226 and the STRONG_SELL red #ff3355 at 242,
+    // and every other holding accent and signal colour is 269 or more. All
+    // clear the ~120 same-colour floor, so the strategy file and the hub show
+    // JPM in the same magenta. The pink–purple corner of the map now holds
+    // three names (UBER, JPM, TMO); its closest pair is still UBER–TMO at 147,
+    // unchanged. ServiceNow green (#62d84e) leaves the map with NOW; its
+    // historical rows fall back to the default text colour, as ENB's and
+    // PBR.A's do — including NOW's row in the paper-trader table for as long
+    // as the paper book still holds the position.
     const HOLDINGS = {
       LHX: { name: "L3Harris", accent: "#b8a04a" }, ASML: { name: "ASML", accent: "#5b8dee" },
       LIN: { name: "Linde", accent: "#5b8c7c" }, MSFT: { name: "Microsoft", accent: "#5e8ba8" },
       TMO: { name: "Thermo Fisher", accent: "#a06bc8" }, CVX: { name: "Chevron", accent: "#99ddff" },
-      NOW: { name: "ServiceNow", accent: "#62d84e" }, GLNCY: { name: "Glencore", accent: "#5ba784" },
+      JPM: { name: "JPMorgan Chase", accent: "#ff41ff" }, GLNCY: { name: "Glencore", accent: "#5ba784" },
       MLM: { name: "Martin Marietta", accent: "#dada80" }, KOF: { name: "Coca-Cola FEMSA", accent: "#e63946" },
       UBER: { name: "Uber", accent: "#eb92c5" }, AMKBY: { name: "Maersk", accent: "#009fda" },
       MA: { name: "Mastercard", accent: "#c65b52" }, ISRG: { name: "Intuitive Surgical", accent: "#4a9db5" },
