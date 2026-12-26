@@ -1,25 +1,25 @@
 {
-  "generated_at": "2026-12-25T02:39:57.547Z",
-  "signal_count": 2622,
+  "generated_at": "2026-12-26T02:27:17.622Z",
+  "signal_count": 2637,
   "date_range": {
     "start": "2026-03-07",
-    "end": "2026-12-24"
+    "end": "2026-12-25"
   },
   "rolling_window_days": 20,
   "neutral_band": 5,
   "per_ticker": {
     "AMKBY": {
-      "n": 204,
-      "data_through": "2026-12-24",
+      "n": 205,
+      "data_through": "2026-12-25",
       "data_from": "2026-03-07",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 172,
-          "n_scored": 166,
-          "n_conviction": 88,
-          "hit_rate": 0.5,
-          "mean_return": 0.012423780223444583,
+          "n_total": 173,
+          "n_scored": 167,
+          "n_conviction": 89,
+          "hit_rate": 0.5056179775280899,
+          "mean_return": 0.012608521853783318,
           "buckets": [
             {
               "label": "≤-60",
@@ -44,10 +44,10 @@
             },
             {
               "label": "-10 to +10",
-              "n": 109,
-              "n_with_return": 103,
-              "mean_return": 0.01612802751231986,
-              "hit_rate": 0.4
+              "n": 110,
+              "n_with_return": 104,
+              "mean_return": 0.01638906217556691,
+              "hit_rate": 0.4230769230769231
             },
             {
               "label": "+10 to +30",
@@ -901,16 +901,21 @@
               "date": "2026-12-16",
               "score": 0,
               "return_": 0.07905686546463249
+            },
+            {
+              "date": "2026-12-17",
+              "score": -9,
+              "return_": 0.043275632490013344
             }
           ]
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 172,
-          "n_scored": 153,
-          "n_conviction": 97,
-          "hit_rate": 0.38144329896907214,
-          "mean_return": 0.044184474444386924,
+          "n_total": 173,
+          "n_scored": 155,
+          "n_conviction": 99,
+          "hit_rate": 0.3939393939393939,
+          "mean_return": 0.045278384916369735,
           "buckets": [
             {
               "label": "≤-60",
@@ -929,13 +934,13 @@
             {
               "label": "-30 to -10",
               "n": 9,
-              "n_with_return": 5,
-              "mean_return": 0.23586075108542462,
+              "n_with_return": 7,
+              "mean_return": 0.20531840392474748,
               "hit_rate": 1
             },
             {
               "label": "-10 to +10",
-              "n": 118,
+              "n": 119,
               "n_with_return": 103,
               "mean_return": 0.05204655616697406,
               "hit_rate": 0.3829787234042553
@@ -1727,16 +1732,26 @@
               "date": "2026-11-24",
               "score": -4,
               "return_": 0.12753623188405794
+            },
+            {
+              "date": "2026-11-25",
+              "score": -16,
+              "return_": 0.12896253602305469
+            },
+            {
+              "date": "2026-11-26",
+              "score": -20,
+              "return_": 0.12896253602305469
             }
           ]
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 172,
-          "n_scored": 114,
-          "n_conviction": 114,
-          "hit_rate": 0.7105263157894737,
-          "mean_return": 0.184348127550895,
+          "n_total": 173,
+          "n_scored": 115,
+          "n_conviction": 115,
+          "hit_rate": 0.7043478260869566,
+          "mean_return": 0.18164058297560684,
           "buckets": [
             {
               "label": "≤-60",
@@ -1754,10 +1769,10 @@
             },
             {
               "label": "-30 to -10",
-              "n": 156,
-              "n_with_return": 107,
-              "mean_return": 0.17837746865826046,
-              "hit_rate": 0.7009345794392523
+              "n": 157,
+              "n_with_return": 108,
+              "mean_return": 0.17554971896135765,
+              "hit_rate": 0.6944444444444444
             },
             {
               "label": "-10 to +10",
@@ -2358,16 +2373,21 @@
               "date": "2026-09-29",
               "score": -23,
               "return_": -0.14128035320088303
+            },
+            {
+              "date": "2026-09-30",
+              "score": -27,
+              "return_": -0.12701949860724232
             }
           ]
         }
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 172,
-        "n_scored": 153,
-        "hit_rate": 0.5217391304347826,
-        "mean_return": 0.044184474444386924
+        "n_total": 173,
+        "n_scored": 155,
+        "hit_rate": 0.5319148936170213,
+        "mean_return": 0.045278384916369735
       },
       "rolling": [
         {
@@ -4154,7 +4174,7 @@
         },
         {
           "date": "2026-12-17",
-          "tac_hit_rate": 0.45,
+          "tac_hit_rate": 0.5,
           "pos_hit_rate": 0.95,
           "str_hit_rate": 0,
           "tac_n_in_window": 20,
@@ -4163,7 +4183,7 @@
         },
         {
           "date": "2026-12-18",
-          "tac_hit_rate": 0.45,
+          "tac_hit_rate": 0.5,
           "pos_hit_rate": 0.95,
           "str_hit_rate": 0,
           "tac_n_in_window": 20,
@@ -4172,7 +4192,7 @@
         },
         {
           "date": "2026-12-21",
-          "tac_hit_rate": 0.45,
+          "tac_hit_rate": 0.5,
           "pos_hit_rate": 0.95,
           "str_hit_rate": 0,
           "tac_n_in_window": 20,
@@ -4181,7 +4201,7 @@
         },
         {
           "date": "2026-12-22",
-          "tac_hit_rate": 0.45,
+          "tac_hit_rate": 0.5,
           "pos_hit_rate": 0.95,
           "str_hit_rate": 0,
           "tac_n_in_window": 20,
@@ -4190,7 +4210,7 @@
         },
         {
           "date": "2026-12-23",
-          "tac_hit_rate": 0.45,
+          "tac_hit_rate": 0.5,
           "pos_hit_rate": 0.95,
           "str_hit_rate": 0,
           "tac_n_in_window": 20,
@@ -4199,7 +4219,16 @@
         },
         {
           "date": "2026-12-24",
-          "tac_hit_rate": 0.45,
+          "tac_hit_rate": 0.5,
+          "pos_hit_rate": 0.95,
+          "str_hit_rate": 0,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.5,
           "pos_hit_rate": 0.95,
           "str_hit_rate": 0,
           "tac_n_in_window": 20,
@@ -4209,13 +4238,13 @@
       ]
     },
     "ASML": {
-      "n": 202,
-      "data_through": "2026-12-24",
+      "n": 203,
+      "data_through": "2026-12-25",
       "data_from": "2026-03-07",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 170,
+          "n_total": 171,
           "n_scored": 165,
           "n_conviction": 35,
           "hit_rate": 0.6,
@@ -4244,7 +4273,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 156,
+              "n": 157,
               "n_with_return": 151,
               "mean_return": -0.0028168682487607804,
               "hit_rate": 0.5714285714285714
@@ -5101,7 +5130,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 170,
+          "n_total": 171,
           "n_scored": 154,
           "n_conviction": 72,
           "hit_rate": 0.5694444444444444,
@@ -5116,7 +5145,7 @@
             },
             {
               "label": "-60 to -30",
-              "n": 31,
+              "n": 32,
               "n_with_return": 15,
               "mean_return": -0.04741911920887175,
               "hit_rate": 0.3333333333333333
@@ -5932,7 +5961,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 170,
+          "n_total": 171,
           "n_scored": 116,
           "n_conviction": 114,
           "hit_rate": 0.6754385964912281,
@@ -5961,7 +5990,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 86,
+              "n": 87,
               "n_with_return": 58,
               "mean_return": -0.03771862047357483,
               "hit_rate": 0.6964285714285714
@@ -6574,7 +6603,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 170,
+        "n_total": 171,
         "n_scored": 154,
         "hit_rate": 0.5480769230769231,
         "mean_return": -0.005149110250551952
@@ -8391,6 +8420,15 @@
         },
         {
           "date": "2026-12-24",
+          "tac_hit_rate": 0.55,
+          "pos_hit_rate": 0.25,
+          "str_hit_rate": 1,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
           "tac_hit_rate": 0.55,
           "pos_hit_rate": 0.25,
           "str_hit_rate": 1,
@@ -15726,13 +15764,13 @@
       ]
     },
     "KOF": {
-      "n": 203,
-      "data_through": "2026-12-24",
+      "n": 204,
+      "data_through": "2026-12-25",
       "data_from": "2026-03-07",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 171,
+          "n_total": 172,
           "n_scored": 166,
           "n_conviction": 15,
           "hit_rate": 0.7333333333333333,
@@ -15761,7 +15799,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 166,
+              "n": 167,
               "n_with_return": 161,
               "mean_return": 0.0037124822648212266,
               "hit_rate": 0.7
@@ -16623,7 +16661,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 171,
+          "n_total": 172,
           "n_scored": 156,
           "n_conviction": 10,
           "hit_rate": 0.9,
@@ -16652,7 +16690,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 171,
+              "n": 172,
               "n_with_return": 156,
               "mean_return": 0.012269288487175675,
               "hit_rate": 0.9
@@ -17464,7 +17502,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 171,
+          "n_total": 172,
           "n_scored": 116,
           "n_conviction": 96,
           "hit_rate": 0.9791666666666666,
@@ -17500,7 +17538,7 @@
             },
             {
               "label": "+10 to +30",
-              "n": 2,
+              "n": 3,
               "n_with_return": 0,
               "mean_return": null,
               "hit_rate": null
@@ -18106,7 +18144,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 171,
+        "n_total": 172,
         "n_scored": 156,
         "hit_rate": 0.6545454545454545,
         "mean_return": 0.012269288487175675
@@ -19932,6 +19970,15 @@
         },
         {
           "date": "2026-12-24",
+          "tac_hit_rate": 0.7333333333333333,
+          "pos_hit_rate": 0.9,
+          "str_hit_rate": 0.9,
+          "tac_n_in_window": 15,
+          "pos_n_in_window": 10,
+          "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
           "tac_hit_rate": 0.7333333333333333,
           "pos_hit_rate": 0.9,
           "str_hit_rate": 0.9,
@@ -25947,17 +25994,17 @@
       ]
     },
     "GLNCY": {
-      "n": 177,
-      "data_through": "2026-12-24",
+      "n": 178,
+      "data_through": "2026-12-25",
       "data_from": "2026-04-13",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 172,
+          "n_total": 173,
           "n_scored": 167,
           "n_conviction": 71,
           "hit_rate": 0.5774647887323944,
-          "mean_return": -0.0026608097603038777,
+          "mean_return": -0.0027164417395885514,
           "buckets": [
             {
               "label": "≤-60",
@@ -25977,12 +26024,12 @@
               "label": "-30 to -10",
               "n": 23,
               "n_with_return": 23,
-              "mean_return": 0.013223885256428826,
+              "mean_return": 0.012819948711187934,
               "hit_rate": 0.5652173913043478
             },
             {
               "label": "-10 to +10",
-              "n": 139,
+              "n": 140,
               "n_with_return": 134,
               "mean_return": -0.005767605918120096,
               "hit_rate": 0.5526315789473685
@@ -26843,17 +26890,17 @@
             {
               "date": "2026-12-17",
               "score": -14,
-              "return_": 0.050675675675675644
+              "return_": 0.041385135135135157
             }
           ]
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 172,
+          "n_total": 173,
           "n_scored": 155,
           "n_conviction": 114,
           "hit_rate": 0.5087719298245614,
-          "mean_return": -0.022722524108168583,
+          "mean_return": -0.022843217546834372,
           "buckets": [
             {
               "label": "≤-60",
@@ -26866,12 +26913,12 @@
               "label": "-60 to -30",
               "n": 13,
               "n_with_return": 7,
-              "mean_return": 0.036302448966060406,
+              "mean_return": 0.033629951395603666,
               "hit_rate": 0.8571428571428571
             },
             {
               "label": "-30 to -10",
-              "n": 58,
+              "n": 59,
               "n_with_return": 47,
               "mean_return": -0.0448570654203832,
               "hit_rate": 0.3617021276595745
@@ -27674,22 +27721,22 @@
             {
               "date": "2026-11-25",
               "score": -42,
-              "return_": 0.057823129251700654
+              "return_": 0.04846938775510207
             },
             {
               "date": "2026-11-26",
               "score": -36,
-              "return_": 0.057823129251700654
+              "return_": 0.04846938775510207
             }
           ]
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 172,
+          "n_total": 173,
           "n_scored": 116,
           "n_conviction": 113,
           "hit_rate": 0.415929203539823,
-          "mean_return": -0.050828199134454626,
+          "mean_return": -0.05089301634990705,
           "buckets": [
             {
               "label": "≤-60",
@@ -27714,9 +27761,9 @@
             },
             {
               "label": "-10 to +10",
-              "n": 88,
+              "n": 89,
               "n_with_return": 37,
-              "mean_return": -0.1910083487628884,
+              "mean_return": -0.19121155949241492,
               "hit_rate": 0
             },
             {
@@ -28320,17 +28367,17 @@
             {
               "date": "2026-09-30",
               "score": -7,
-              "return_": -0.14969241285030765
+              "return_": -0.15721120984278883
             }
           ]
         }
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 172,
+        "n_total": 173,
         "n_scored": 155,
         "hit_rate": 0.4796747967479675,
-        "mean_return": -0.022722524108168583
+        "mean_return": -0.022843217546834372
       },
       "rolling": [
         {
@@ -29925,17 +29972,26 @@
           "tac_n_in_window": 20,
           "pos_n_in_window": 20,
           "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.7,
+          "pos_hit_rate": 0.3,
+          "str_hit_rate": 0,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
         }
       ]
     },
     "LIN": {
-      "n": 166,
-      "data_through": "2026-12-24",
+      "n": 167,
+      "data_through": "2026-12-25",
       "data_from": "2026-04-28",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 166,
+          "n_total": 167,
           "n_scored": 161,
           "n_conviction": 40,
           "hit_rate": 0.575,
@@ -29964,7 +30020,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 142,
+              "n": 143,
               "n_with_return": 137,
               "mean_return": -0.001125755389381664,
               "hit_rate": 0.625
@@ -30801,7 +30857,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 166,
+          "n_total": 167,
           "n_scored": 149,
           "n_conviction": 95,
           "hit_rate": 0.5578947368421052,
@@ -30823,7 +30879,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 42,
+              "n": 43,
               "n_with_return": 37,
               "mean_return": -0.006758625559156881,
               "hit_rate": 0.35135135135135137
@@ -31607,7 +31663,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 166,
+          "n_total": 167,
           "n_scored": 109,
           "n_conviction": 58,
           "hit_rate": 0.896551724137931,
@@ -31636,7 +31692,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 118,
+              "n": 119,
               "n_with_return": 65,
               "mean_return": 0.0366907603252231,
               "hit_rate": 0.8571428571428571
@@ -32214,7 +32270,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 166,
+        "n_total": 167,
         "n_scored": 149,
         "hit_rate": 0.5057471264367817,
         "mean_return": 0.0003592765293979825
@@ -33713,17 +33769,26 @@
           "tac_n_in_window": 20,
           "pos_n_in_window": 20,
           "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.45,
+          "pos_hit_rate": 0.85,
+          "str_hit_rate": 0.85,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
         }
       ]
     },
     "MSFT": {
-      "n": 146,
-      "data_through": "2026-12-24",
+      "n": 147,
+      "data_through": "2026-12-25",
       "data_from": "2026-05-08",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 146,
+          "n_total": 147,
           "n_scored": 141,
           "n_conviction": 104,
           "hit_rate": 0.5480769230769231,
@@ -33745,7 +33810,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 52,
+              "n": 53,
               "n_with_return": 47,
               "mean_return": 0.024985200421361178,
               "hit_rate": 0.6170212765957447
@@ -34489,7 +34554,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 146,
+          "n_total": 147,
           "n_scored": 129,
           "n_conviction": 93,
           "hit_rate": 0.5483870967741935,
@@ -34511,7 +34576,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 28,
+              "n": 29,
               "n_with_return": 19,
               "mean_return": -0.07131020471094277,
               "hit_rate": 0.10526315789473684
@@ -35195,7 +35260,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 146,
+          "n_total": 147,
           "n_scored": 93,
           "n_conviction": 58,
           "hit_rate": 0.8620689655172413,
@@ -35224,7 +35289,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 90,
+              "n": 91,
               "n_with_return": 45,
               "mean_return": -0.0031127696031353,
               "hit_rate": 0.2
@@ -35722,7 +35787,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 146,
+        "n_total": 147,
         "n_scored": 129,
         "hit_rate": 0.5070422535211268,
         "mean_return": 0.01162527487386669
@@ -37041,17 +37106,26 @@
           "tac_n_in_window": 20,
           "pos_n_in_window": 20,
           "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.4,
+          "pos_hit_rate": 0.3,
+          "str_hit_rate": 0.6,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
         }
       ]
     },
     "LHX": {
-      "n": 154,
-      "data_through": "2026-12-24",
+      "n": 155,
+      "data_through": "2026-12-25",
       "data_from": "2026-05-12",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 154,
+          "n_total": 155,
           "n_scored": 149,
           "n_conviction": 148,
           "hit_rate": 0.4391891891891892,
@@ -37073,7 +37147,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 93,
+              "n": 94,
               "n_with_return": 88,
               "mean_return": -0.00021457272768321656,
               "hit_rate": 0.4659090909090909
@@ -37857,7 +37931,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 154,
+          "n_total": 155,
           "n_scored": 137,
           "n_conviction": 137,
           "hit_rate": 0.35766423357664234,
@@ -37872,7 +37946,7 @@
             },
             {
               "label": "-60 to -30",
-              "n": 75,
+              "n": 76,
               "n_with_return": 60,
               "mean_return": -0.021120911756315006,
               "hit_rate": 0.36666666666666664
@@ -38603,7 +38677,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 154,
+          "n_total": 155,
           "n_scored": 98,
           "n_conviction": 92,
           "hit_rate": 0.7391304347826086,
@@ -38639,7 +38713,7 @@
             },
             {
               "label": "+10 to +30",
-              "n": 128,
+              "n": 129,
               "n_with_return": 87,
               "mean_return": -0.07491126271870471,
               "hit_rate": 0.7701149425287356
@@ -39155,7 +39229,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 154,
+        "n_total": 155,
         "n_scored": 137,
         "hit_rate": 0.3656716417910448,
         "mean_return": -0.01942377870134737
@@ -40546,17 +40620,26 @@
           "tac_n_in_window": 20,
           "pos_n_in_window": 20,
           "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.6,
+          "pos_hit_rate": 0.55,
+          "str_hit_rate": 0,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
         }
       ]
     },
     "TMO": {
-      "n": 143,
-      "data_through": "2026-12-24",
+      "n": 144,
+      "data_through": "2026-12-25",
       "data_from": "2026-05-12",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 143,
+          "n_total": 144,
           "n_scored": 141,
           "n_conviction": 85,
           "hit_rate": 0.6352941176470588,
@@ -40585,7 +40668,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 87,
+              "n": 88,
               "n_with_return": 85,
               "mean_return": 0.013458247887864903,
               "hit_rate": 0.5517241379310345
@@ -41322,7 +41405,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 143,
+          "n_total": 144,
           "n_scored": 131,
           "n_conviction": 104,
           "hit_rate": 0.9326923076923077,
@@ -41351,7 +41434,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 81,
+              "n": 82,
               "n_with_return": 70,
               "mean_return": 0.03297795213199983,
               "hit_rate": 0.8372093023255814
@@ -42038,7 +42121,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 143,
+          "n_total": 144,
           "n_scored": 93,
           "n_conviction": 93,
           "hit_rate": 1,
@@ -42067,7 +42150,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 53,
+              "n": 54,
               "n_with_return": 15,
               "mean_return": 0.13878302432854847,
               "hit_rate": 1
@@ -42565,7 +42648,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 143,
+        "n_total": 144,
         "n_scored": 131,
         "hit_rate": 0.9101123595505618,
         "mean_return": 0.05964713358122883
@@ -43851,6 +43934,15 @@
         },
         {
           "date": "2026-12-24",
+          "tac_hit_rate": 0.65,
+          "pos_hit_rate": 0.75,
+          "str_hit_rate": 1,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
           "tac_hit_rate": 0.65,
           "pos_hit_rate": 0.75,
           "str_hit_rate": 1,
@@ -46942,13 +47034,13 @@
       ]
     },
     "ISRG": {
-      "n": 112,
-      "data_through": "2026-12-24",
+      "n": 113,
+      "data_through": "2026-12-25",
       "data_from": "2026-07-08",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 112,
+          "n_total": 113,
           "n_scored": 108,
           "n_conviction": 104,
           "hit_rate": 0.5961538461538461,
@@ -46970,7 +47062,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 63,
+              "n": 64,
               "n_with_return": 59,
               "mean_return": -0.003481713630271853,
               "hit_rate": 0.5423728813559322
@@ -47549,7 +47641,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 112,
+          "n_total": 113,
           "n_scored": 96,
           "n_conviction": 96,
           "hit_rate": 0.6354166666666666,
@@ -47571,7 +47663,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 34,
+              "n": 35,
               "n_with_return": 28,
               "mean_return": -0.019632033902157092,
               "hit_rate": 0.35714285714285715
@@ -48090,7 +48182,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 112,
+          "n_total": 113,
           "n_scored": 59,
           "n_conviction": 56,
           "hit_rate": 0.9107142857142857,
@@ -48119,7 +48211,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 50,
+              "n": 51,
               "n_with_return": 9,
               "mean_return": 0.0408281263043446,
               "hit_rate": 0.8333333333333334
@@ -48447,7 +48539,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 112,
+        "n_total": 113,
         "n_scored": 96,
         "hit_rate": 0.6421052631578947,
         "mean_return": 0.030799727336206853
@@ -49460,17 +49552,26 @@
           "tac_n_in_window": 20,
           "pos_n_in_window": 20,
           "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.6,
+          "pos_hit_rate": 0.3,
+          "str_hit_rate": 0.95,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
         }
       ]
     },
     "MA": {
-      "n": 115,
-      "data_through": "2026-12-24",
+      "n": 116,
+      "data_through": "2026-12-25",
       "data_from": "2026-07-08",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 115,
+          "n_total": 116,
           "n_scored": 110,
           "n_conviction": 58,
           "hit_rate": 0.603448275862069,
@@ -49506,7 +49607,7 @@
             },
             {
               "label": "+10 to +30",
-              "n": 28,
+              "n": 29,
               "n_with_return": 27,
               "mean_return": 0.003296190821885125,
               "hit_rate": 0.5185185185185185
@@ -50081,7 +50182,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 115,
+          "n_total": 116,
           "n_scored": 98,
           "n_conviction": 40,
           "hit_rate": 0.925,
@@ -50110,7 +50211,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 101,
+              "n": 102,
               "n_with_return": 84,
               "mean_return": 0.029183100343801137,
               "hit_rate": 0.8846153846153846
@@ -50632,7 +50733,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 115,
+          "n_total": 116,
           "n_scored": 61,
           "n_conviction": 61,
           "hit_rate": 1,
@@ -50654,7 +50755,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 112,
+              "n": 113,
               "n_with_return": 59,
               "mean_return": 0.13169573850521862,
               "hit_rate": 1
@@ -50999,7 +51100,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 115,
+        "n_total": 116,
         "n_scored": 98,
         "hit_rate": 0.7777777777777778,
         "mean_return": 0.0387832595960478
@@ -52039,6 +52140,15 @@
           "tac_n_in_window": 20,
           "pos_n_in_window": 20,
           "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.6,
+          "pos_hit_rate": 0.85,
+          "str_hit_rate": 1,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
         }
       ]
     },
@@ -52554,13 +52664,13 @@
       ]
     },
     "MLM": {
-      "n": 86,
-      "data_through": "2026-12-24",
+      "n": 87,
+      "data_through": "2026-12-25",
       "data_from": "2026-08-21",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 86,
+          "n_total": 87,
           "n_scored": 81,
           "n_conviction": 81,
           "hit_rate": 0.4074074074074074,
@@ -52589,7 +52699,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 9,
+              "n": 10,
               "n_with_return": 4,
               "mean_return": -0.006685899165030401,
               "hit_rate": 0.25
@@ -53026,7 +53136,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 86,
+          "n_total": 87,
           "n_scored": 69,
           "n_conviction": 69,
           "hit_rate": 0.6376811594202898,
@@ -53048,7 +53158,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 9,
+              "n": 10,
               "n_with_return": 0,
               "mean_return": null,
               "hit_rate": null
@@ -53432,7 +53542,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 86,
+          "n_total": 87,
           "n_scored": 29,
           "n_conviction": 29,
           "hit_rate": 0.7931034482758621,
@@ -53454,7 +53564,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 72,
+              "n": 73,
               "n_with_return": 21,
               "mean_return": 0.09182943841761161,
               "hit_rate": 0.9523809523809523
@@ -53639,7 +53749,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 86,
+        "n_total": 87,
         "n_scored": 69,
         "hit_rate": 0.6376811594202898,
         "mean_return": 0.0192463897081306
@@ -54418,17 +54528,26 @@
           "tac_n_in_window": 20,
           "pos_n_in_window": 20,
           "str_n_in_window": 20
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.75,
+          "pos_hit_rate": 0.9,
+          "str_hit_rate": 1,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 20
         }
       ]
     },
     "CVX": {
-      "n": 38,
-      "data_through": "2026-12-24",
+      "n": 39,
+      "data_through": "2026-12-25",
       "data_from": "2026-10-29",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 38,
+          "n_total": 39,
           "n_scored": 33,
           "n_conviction": 12,
           "hit_rate": 0.9166666666666666,
@@ -54457,7 +54576,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 29,
+              "n": 30,
               "n_with_return": 25,
               "mean_return": -0.021342976643778183,
               "hit_rate": 0.75
@@ -54654,7 +54773,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 38,
+          "n_total": 39,
           "n_scored": 21,
           "n_conviction": 8,
           "hit_rate": 0.375,
@@ -54683,7 +54802,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 31,
+              "n": 32,
               "n_with_return": 19,
               "mean_return": -0.03966666599698114,
               "hit_rate": 0.5
@@ -54820,7 +54939,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 38,
+          "n_total": 39,
           "n_scored": 0,
           "n_conviction": 0,
           "hit_rate": null,
@@ -54849,7 +54968,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 38,
+              "n": 39,
               "n_with_return": 0,
               "mean_return": null,
               "hit_rate": null
@@ -54881,7 +55000,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 38,
+        "n_total": 39,
         "n_scored": 21,
         "hit_rate": 0.4,
         "mean_return": -0.0393846863093694
@@ -55228,17 +55347,26 @@
           "tac_n_in_window": 12,
           "pos_n_in_window": 8,
           "str_n_in_window": 0
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.9166666666666666,
+          "pos_hit_rate": 0.375,
+          "str_hit_rate": null,
+          "tac_n_in_window": 12,
+          "pos_n_in_window": 8,
+          "str_n_in_window": 0
         }
       ]
     },
     "UBER": {
-      "n": 37,
-      "data_through": "2026-12-24",
+      "n": 38,
+      "data_through": "2026-12-25",
       "data_from": "2026-10-29",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 37,
+          "n_total": 38,
           "n_scored": 32,
           "n_conviction": 32,
           "hit_rate": 0.4375,
@@ -55260,7 +55388,7 @@
             },
             {
               "label": "-30 to -10",
-              "n": 23,
+              "n": 24,
               "n_with_return": 20,
               "mean_return": -0.025201709202280802,
               "hit_rate": 0.3
@@ -55459,7 +55587,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 37,
+          "n_total": 38,
           "n_scored": 21,
           "n_conviction": 21,
           "hit_rate": 0.09523809523809523,
@@ -55474,7 +55602,7 @@
             },
             {
               "label": "-60 to -30",
-              "n": 20,
+              "n": 21,
               "n_with_return": 12,
               "mean_return": -0.11724915968989143,
               "hit_rate": 0
@@ -55625,7 +55753,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 37,
+          "n_total": 38,
           "n_scored": 0,
           "n_conviction": 0,
           "hit_rate": null,
@@ -55654,7 +55782,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 37,
+              "n": 38,
               "n_with_return": 0,
               "mean_return": null,
               "hit_rate": null
@@ -55686,7 +55814,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 37,
+        "n_total": 38,
         "n_scored": 21,
         "hit_rate": 0.09523809523809523,
         "mean_return": -0.08056709380920125
@@ -56024,17 +56152,26 @@
           "tac_n_in_window": 20,
           "pos_n_in_window": 20,
           "str_n_in_window": 0
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.35,
+          "pos_hit_rate": 0.05,
+          "str_hit_rate": null,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 20,
+          "str_n_in_window": 0
         }
       ]
     },
     "NVDA": {
-      "n": 33,
-      "data_through": "2026-12-24",
+      "n": 34,
+      "data_through": "2026-12-25",
       "data_from": "2026-11-03",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 33,
+          "n_total": 34,
           "n_scored": 28,
           "n_conviction": 26,
           "hit_rate": 0.38461538461538464,
@@ -56049,7 +56186,7 @@
             },
             {
               "label": "-60 to -30",
-              "n": 19,
+              "n": 20,
               "n_with_return": 15,
               "mean_return": -0.024180461406971287,
               "hit_rate": 0.4
@@ -56235,7 +56372,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 33,
+          "n_total": 34,
           "n_scored": 17,
           "n_conviction": 17,
           "hit_rate": 0,
@@ -56250,7 +56387,7 @@
             },
             {
               "label": "-60 to -30",
-              "n": 26,
+              "n": 27,
               "n_with_return": 15,
               "mean_return": -0.18109819749762293,
               "hit_rate": 0
@@ -56381,7 +56518,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 33,
+          "n_total": 34,
           "n_scored": 0,
           "n_conviction": 0,
           "hit_rate": null,
@@ -56410,7 +56547,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 33,
+              "n": 34,
               "n_with_return": 0,
               "mean_return": null,
               "hit_rate": null
@@ -56442,7 +56579,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 33,
+        "n_total": 34,
         "n_scored": 17,
         "hit_rate": 0,
         "mean_return": -0.1899758335346468
@@ -56744,17 +56881,26 @@
           "tac_n_in_window": 20,
           "pos_n_in_window": 17,
           "str_n_in_window": 0
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 0.5,
+          "pos_hit_rate": 0,
+          "str_hit_rate": null,
+          "tac_n_in_window": 20,
+          "pos_n_in_window": 17,
+          "str_n_in_window": 0
         }
       ]
     },
     "JPM": {
-      "n": 6,
-      "data_through": "2026-12-24",
+      "n": 7,
+      "data_through": "2026-12-25",
       "data_from": "2026-12-17",
       "layers": {
         "tactical": {
           "native_horizon": "5d",
-          "n_total": 6,
+          "n_total": 7,
           "n_scored": 1,
           "n_conviction": 1,
           "hit_rate": 1,
@@ -56783,7 +56929,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 6,
+              "n": 7,
               "n_with_return": 1,
               "mean_return": 0.03543176228145971,
               "hit_rate": 1
@@ -56820,7 +56966,7 @@
         },
         "positional": {
           "native_horizon": "20d",
-          "n_total": 6,
+          "n_total": 7,
           "n_scored": 0,
           "n_conviction": 0,
           "hit_rate": null,
@@ -56835,7 +56981,7 @@
             },
             {
               "label": "-60 to -30",
-              "n": 5,
+              "n": 6,
               "n_with_return": 0,
               "mean_return": null,
               "hit_rate": null
@@ -56880,7 +57026,7 @@
         },
         "strategic": {
           "native_horizon": "60d",
-          "n_total": 6,
+          "n_total": 7,
           "n_scored": 0,
           "n_conviction": 0,
           "hit_rate": null,
@@ -56909,7 +57055,7 @@
             },
             {
               "label": "-10 to +10",
-              "n": 5,
+              "n": 6,
               "n_with_return": 0,
               "mean_return": null,
               "hit_rate": null
@@ -56941,7 +57087,7 @@
       },
       "composite": {
         "horizon": "20d",
-        "n_total": 6,
+        "n_total": 7,
         "n_scored": 0,
         "hit_rate": null,
         "mean_return": null
@@ -57000,25 +57146,34 @@
           "tac_n_in_window": 1,
           "pos_n_in_window": 0,
           "str_n_in_window": 0
+        },
+        {
+          "date": "2026-12-25",
+          "tac_hit_rate": 1,
+          "pos_hit_rate": null,
+          "str_hit_rate": null,
+          "tac_n_in_window": 1,
+          "pos_n_in_window": 0,
+          "str_n_in_window": 0
         }
       ]
     }
   },
   "portfolio": {
     "tactical": {
-      "hit_rate": 0.514571190674438,
-      "mean_return": 0.0016274403506820918,
-      "n": 1201
+      "hit_rate": 0.5149750415973378,
+      "mean_return": 0.0016421550626415237,
+      "n": 1202
     },
     "positional": {
-      "hit_rate": 0.5249828884325805,
-      "mean_return": 0.0004211824463835622,
-      "n": 1461
+      "hit_rate": 0.5256322624743678,
+      "mean_return": 0.0005388405037182834,
+      "n": 1463
     },
     "strategic": {
-      "hit_rate": 0.7111472742066721,
-      "mean_return": 0.036295886517295914,
-      "n": 1229
+      "hit_rate": 0.7105691056910569,
+      "mean_return": 0.0361792761540761,
+      "n": 1230
     }
   }
 }
