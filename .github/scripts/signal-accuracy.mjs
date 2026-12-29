@@ -1,5 +1,108 @@
 #!/usr/bin/env node
-// signal-accuracy.mjs v2.0 — Forward-looking signal accuracy tracker.
+// signal-accuracy.mjs v3.1 — Forward-looking signal accuracy tracker.
+//
+// v3.1 (December 2026) — EDGE VS SPY. Built on v3.0 — deploy this one, not both.
+//   v3.0 could only measure a signal against the same-day book, because this
+//   step had no SPY price history. v3.1 fetches SPY daily closes for the
+//   scored span in ONE Alpaca request — the same request, headers and
+//   sip → iex fallback benchmark-scorecard.mjs has used in production — and
+//   reports, beside every edge-vs-book figure, the same direction-signed
+//   excess return measured against SPY over the same trading dates
+//   (edge_vs_spy_pct, its 95% block-bootstrap interval, and how many episodes
+//   had a SPY return). SPY is close-to-close; a holding's return is logged
+//   price to logged price. The two answer different questions: vs book is
+//   "did the signal pick the right name within the book", vs SPY is "did
+//   acting on it beat the market" and so includes the book's own tilt.
+//   THE VERDICT STILL RESTS ON THE BOOK — SPY is reported, not graded.
+//   REQUIRES the ALPK / ALPS secrets on the "Compute signal accuracy" step of
+//   daily-signal.yml (the paired workflow edit). WITHOUT them, or on any fetch
+//   failure, the SPY fields are null, data_quality.spy says why, and every
+//   other number is IDENTICAL to v3.0 — the SPY intervals draw from their own
+//   seeded stream so they cannot perturb the book intervals. This makes the
+//   step's main flow asynchronous (one top-level await); nothing else moves.
+//
+// v3.0 (December 2026) — SCOREBOARD V2 + TRADING-CALENDAR GATE + INPUT HEALTH.
+//   An audit of the live log (206 logged dates, 2026-03-07 → 2026-12-25) found
+//   the v2.0 scoreboard could not tell a coin flip from an edge, for five
+//   reasons this version removes:
+//     (a) ~95% of directional signals are buys and a "hit" was raw direction,
+//         so hit rate ≈ the base rate of names going up (51–57%).
+//     (b) every signal-DAY counted as a bet — overlapping windows on the same
+//         streak (one LHX positional run was 18% of all positional "signals").
+//     (c) avg_return pooled buys and sells unsigned.
+//     (d) 12 of 206 logged dates were weekends / NYSE holidays, which duplicate
+//         a neighbouring row's price and shift every "N-day" window.
+//     (e) grades were fixed hit-rate cutoffs with no interval.
+//
+//   WHAT CHANGED
+//   1. TRADING-CALENDAR GATE. Rows dated on a weekend or NYSE holiday are
+//      excluded from price lookup, forward returns and every statistic
+//      (legacy and new). The holiday calendar is computed (Easter + the fixed
+//      and nth-weekday rules), not a hardcoded list, so it needs no yearly
+//      maintenance; unscheduled closures are not modelled. The yesterday
+//      snapshot and streaks still read EVERY logged row — they describe what
+//      was last logged, not a return. Excluded dates are listed in
+//      data_quality.calendar. totalSignalDays / dateRange now count trading
+//      days only.
+//      DUPLICATE ROWS. signals.csv holds 70 rows that repeat a (date, symbol)
+//      already logged — five dates on which the pipeline ran twice (2026-10-29,
+//      11-03, 12-08, 12-16, 12-17) appended a second row instead of replacing
+//      the first; daily-log.jsonl has one entry per date. Scoring keeps the
+//      LAST row per (date, symbol) — the same row the price lookup already
+//      resolved to — and drops the earlier one. Counts are in
+//      data_quality.duplicates. Like the calendar gate this applies to scoring
+//      only; the yesterday snapshot and streaks are untouched.
+//   2. NEW top-level `scoreboard` block (per layer, at the same primary windows
+//      as layerReliability — tactical 5d, positional 20d, strategic 60d,
+//      composite 20d):
+//        • EXCESS RETURN vs the same-day book average (equal-weight mean of
+//          every name scored that day, same window). Buys and sells are
+//          reported separately; `edge_pct` is direction-signed (positive =
+//          the signal was right).
+//        • EPISODES, not days. An episode is a non-overlapping entry: the
+//          first day a name crosses a buy/sell threshold, then no new entry
+//          for that name and side until the window has elapsed. A signal that
+//          persists re-enters once per window; a score flickering around the
+//          threshold does not manufacture bets.
+//        • 95% INTERVALS by circular block bootstrap over calendar blocks one
+//          window long (keeps same-day cross-name correlation intact). Seeded,
+//          so accuracy.json does not jitter between runs on identical data.
+//        • RANK IC (Spearman of −score vs forward return, within each day,
+//          averaged over days) with two reference rows: a NAME-SHUFFLE PLACEBO
+//          (each name's score history assigned to another name's returns) and
+//          a NAIVE RULE (distance below the 200-day average). Within-name IC
+//          is reported for reference only: in a sample this short ANY
+//          price-level rule looks mean-reverting within a name (the naive rule
+//          out-scores all three layers on it), so it never grades anything.
+//        • SCORE QUINTILES (most-buy → most-sell): mean return and excess.
+//        • DET vs LLM: correlation, median gap, and each one's rank IC.
+//        • VERDICT replaces the letter grade: "edge" only if the interval on
+//          edge_pct excludes zero AND rank IC beats the placebo's 95th
+//          percentile AND beats the naive rule; "too few bets" below
+//          MIN_EPISODES / MIN_WINDOWS; otherwise "no detectable edge".
+//        • by_symbol: the same episode stats per name, flagged `sufficient`
+//          only at SYMBOL_MIN_EPISODES+ — calibration-loader v1.4 feeds THESE
+//          to the LLM instead of day counts.
+//        • sample: the first and last date that actually carry a score. The
+//          352 rows logged 2026-03-07 → 2026-04-17 have blank score columns in
+//          signals.csv (daily-log.jsonl holds those scores as bare numbers,
+//          which the CSV rebuild does not map), so the scoreboard starts
+//          2026-04-21, not at the first logged date.
+//   3. NEW top-level `input_health` block: over the last 20 trading days, for
+//      current holdings — columns never populated, columns gone dark, columns
+//      partly null, daily-cadence numeric inputs unchanged for 5+ days, and
+//      holding-days missing from the log. Printed loudly when degraded.
+//      Event-driven fields (populated only when something fires) and engine
+//      outputs are not audited — only fields that were arriving daily.
+//
+//   BACKWARD COMPATIBILITY. reliability / bySymbol / portfolio / yesterday /
+//   streaks keep their exact v2.0 shape (now computed on gated rows), so
+//   calibration-loader ≤ v1.3 and generate-signals ≤ v8.9.0 keep working
+//   unchanged if this file is deployed alone. `reliability` is LEGACY from
+//   here on — do not read meaning into its grade. The CSV width contract and
+//   every yesterday-snapshot propagation rule below are untouched.
+//   NOT BUILT: excess vs SPY. This step has no SPY price history (signals.csv
+//   carries SPY rows for 48 early dates only and the step has no API keys).
 //
 // v1.3 (June 2026) — CSV PARSE HARDENING:
 //   The naive split(",") parser accepted rows WIDER than the header and read
@@ -646,6 +749,90 @@ function parseCSV(path) {
   }
 
   return rows;
+}
+
+// ─── TRADING CALENDAR (v3.0) ─────────────────────────────────────────────────
+// A logged date is scored only if the NYSE was open. Weekend runs (manual
+// dispatch) and holiday runs (the weekday cron) log a row whose price merely
+// repeats a neighbouring session, which duplicates an observation and shifts
+// every "N trading days later" lookup by one. Holidays are computed from the
+// NYSE rules rather than listed, so nothing here expires at year-end.
+// Unscheduled closures (e.g. a national day of mourning) are not modelled.
+function easterSunday(year) {
+  // Anonymous Gregorian algorithm (Meeus/Jones/Butcher).
+  const a = year % 19, b = Math.floor(year / 100), c = year % 100;
+  const d = Math.floor(b / 4), e = b % 4, f = Math.floor((b + 8) / 25);
+  const g = Math.floor((b - f + 1) / 3), h = (19 * a + b - d - g + 15) % 30;
+  const i = Math.floor(c / 4), k = c % 4, l = (32 + 2 * e + 2 * i - h - k) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451);
+  const month = Math.floor((h + l - 7 * m + 114) / 31); // 3 = March, 4 = April
+  const day = ((h + l - 7 * m + 114) % 31) + 1;
+  return new Date(Date.UTC(year, month - 1, day));
+}
+
+const calIso = (d) => d.toISOString().slice(0, 10);
+
+// n-th given weekday (0 = Sunday) of a month.
+function calNthWeekday(year, month0, weekday, n) {
+  const first = new Date(Date.UTC(year, month0, 1));
+  const offset = (weekday - first.getUTCDay() + 7) % 7;
+  return new Date(Date.UTC(year, month0, 1 + offset + 7 * (n - 1)));
+}
+
+// Last given weekday of a month.
+function calLastWeekday(year, month0, weekday) {
+  const last = new Date(Date.UTC(year, month0 + 1, 0));
+  const offset = (last.getUTCDay() - weekday + 7) % 7;
+  return new Date(Date.UTC(year, month0, last.getUTCDate() - offset));
+}
+
+// Fixed-date holiday → the session actually closed. Sunday rolls to Monday.
+// Saturday rolls back to Friday, EXCEPT New Year's Day, which the NYSE does not
+// observe when it lands on a Saturday.
+function calObserved(year, month0, day, saturdayRollsBack = true) {
+  const d = new Date(Date.UTC(year, month0, day));
+  const wd = d.getUTCDay();
+  if (wd === 0) return new Date(Date.UTC(year, month0, day + 1));
+  if (wd === 6) return saturdayRollsBack ? new Date(Date.UTC(year, month0, day - 1)) : null;
+  return d;
+}
+
+const nyseHolidayCache = {};
+function nyseHolidays(year) {
+  if (nyseHolidayCache[year]) return nyseHolidayCache[year];
+  const goodFriday = new Date(easterSunday(year).getTime() - 2 * 86400000);
+  const list = [
+    calObserved(year, 0, 1, false),    // New Year's Day
+    calNthWeekday(year, 0, 1, 3),      // Martin Luther King Jr. Day — 3rd Monday of January
+    calNthWeekday(year, 1, 1, 3),      // Washington's Birthday — 3rd Monday of February
+    goodFriday,                        // Good Friday
+    calLastWeekday(year, 4, 1),        // Memorial Day — last Monday of May
+    calObserved(year, 5, 19),          // Juneteenth
+    calObserved(year, 6, 4),           // Independence Day
+    calNthWeekday(year, 8, 1, 1),      // Labor Day — 1st Monday of September
+    calNthWeekday(year, 10, 4, 4),     // Thanksgiving — 4th Thursday of November
+    calObserved(year, 11, 25),         // Christmas
+  ].filter(Boolean).map(calIso);
+  nyseHolidayCache[year] = new Set(list);
+  return nyseHolidayCache[year];
+}
+
+// "weekend" | "holiday" | "unparseable" for a date the gate excludes, null for
+// a trading day. Anything that is not a clean YYYY-MM-DD is excluded rather
+// than guessed at.
+function nonTradingReason(dateStr) {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(String(dateStr ?? "").trim());
+  if (!m) return "unparseable";
+  const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  if (calIso(d) !== m[0]) return "unparseable";
+  const wd = d.getUTCDay();
+  if (wd === 0 || wd === 6) return "weekend";
+  if (nyseHolidays(+m[1]).has(m[0])) return "holiday";
+  return null;
+}
+
+function isTradingDay(dateStr) {
+  return nonTradingReason(dateStr) === null;
 }
 
 // ─── BUILD PRICE LOOKUP ──────────────────────────────────────────────────────
@@ -1525,6 +1712,775 @@ function computeStreaks(rows, tradingDates) {
   return streaks;
 }
 
+// ─── SPY CLOSES (v3.1) ───────────────────────────────────────────────────────
+// One Alpaca request for the whole scored span. Same request, headers and
+// sip → iex fallback as benchmark-scorecard.mjs. Never throws: any failure
+// returns { closes: null, reason } and the scoreboard runs without a SPY leg.
+const ALPACA_KEY = process.env.ALPK;
+const ALPACA_SECRET = process.env.ALPS;
+
+async function fetchSpyCloses(startDate, endDate) {
+  if (!startDate || !endDate) return { closes: null, reason: "no scored dates" };
+  if (!ALPACA_KEY || !ALPACA_SECRET) {
+    console.log("  [SPY] No Alpaca keys (ALPK / ALPS) on this step — edge vs SPY not computed this run.");
+    return { closes: null, reason: "no Alpaca keys on this step" };
+  }
+  try {
+    const url = `https://data.alpaca.markets/v2/stocks/SPY/bars?timeframe=1Day&start=${startDate}&end=${endDate}&limit=10000&adjustment=split&feed=sip`;
+    const headers = { "APCA-API-KEY-ID": ALPACA_KEY, "APCA-API-SECRET-KEY": ALPACA_SECRET };
+    let resp = await fetch(url, { headers });
+    if (resp.status === 403) {
+      console.log("  [SPY] 403 on feed=sip — retrying with feed=iex (key has no SIP entitlement).");
+      resp = await fetch(url.replace("feed=sip", "feed=iex"), { headers });
+    }
+    if (!resp.ok) {
+      console.log(`  [SPY] Alpaca ${resp.status} — edge vs SPY not computed this run.`);
+      return { closes: null, reason: `Alpaca HTTP ${resp.status}` };
+    }
+    const data = await resp.json();
+    const closes = {};
+    for (const b of (data.bars || [])) {
+      if (typeof b.c === "number" && b.c > 0) closes[String(b.t).slice(0, 10)] = b.c;
+    }
+    const n = Object.keys(closes).length;
+    if (n === 0) {
+      console.log("  [SPY] Alpaca returned no bars — edge vs SPY not computed this run.");
+      return { closes: null, reason: "Alpaca returned no bars" };
+    }
+    console.log(`  [SPY] ${n} closes loaded (${startDate} → ${endDate}).`);
+    return { closes, reason: null };
+  } catch (e) {
+    console.log(`  [SPY] fetch failed (${e.message}) — edge vs SPY not computed this run.`);
+    return { closes: null, reason: `fetch failed: ${e.message}` };
+  }
+}
+
+// ─── SCOREBOARD (v3.0) ───────────────────────────────────────────────────────
+// The evidence layer that replaces the letter grade. See the v3.0 header note
+// for what each statistic is and why. Everything here reads the GATED rows
+// (trading days only) and is deterministic — the PRNG is seeded.
+const SCOREBOARD_CFG = {
+  // Primary window per layer, in trading days — identical to layerReliability.
+  PRIMARY_WINDOW: { tactical: 5, positional: 20, strategic: 60, composite: 20 },
+  MIN_BOOK_NAMES: 5,        // names needed that day before a book average exists
+  MIN_EPISODES: 30,         // fewer episodes than this → "too few bets"
+  MIN_WINDOWS: 6,           // sample span ÷ window; fewer → the bootstrap has too few blocks to trust
+  MIN_NAMES_PER_DAY: 8,     // a day needs this many names to contribute a rank IC
+  MIN_DAYS_FOR_IC: 20,      // days needed before a rank IC is reported
+  MIN_OBS_PER_NAME: 30,     // observations needed for a within-name rank IC
+  SYMBOL_MIN_EPISODES: 8,   // per-name stats below this are flagged insufficient
+  BOOTSTRAP_REPS: 2000,
+  SYMBOL_BOOTSTRAP_REPS: 1000,
+  PLACEBO_REPS: 500,
+  SEED: 20260307,
+};
+
+const VERDICT_LABEL = {
+  EDGE: "edge",
+  NO_DETECTABLE_EDGE: "no detectable edge",
+  TOO_FEW_BETS: "too few bets",
+};
+
+// Small deterministic PRNG (mulberry32) — same data in, same intervals out.
+function sbRng(seed) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+function sbNum(v) {
+  if (v === null || v === undefined || v === "") return null;
+  const n = typeof v === "number" ? v : parseFloat(v);
+  return Number.isFinite(n) ? n : null;
+}
+
+const sbMean = (a) => (a.length ? a.reduce((s, x) => s + x, 0) / a.length : null);
+const sbRound = (v, dp = 4) => (v == null || !Number.isFinite(v) ? null : +v.toFixed(dp));
+const sbPct = (num, den) => (den > 0 ? +(num / den * 100).toFixed(1) : null);
+
+function sbQuantile(sorted, p) {
+  if (sorted.length === 0) return null;
+  const i = Math.min(sorted.length - 1, Math.max(0, Math.round(p * (sorted.length - 1))));
+  return sorted[i];
+}
+
+function sbMedian(a) {
+  if (a.length === 0) return null;
+  const s = [...a].sort((x, y) => x - y);
+  const mid = Math.floor(s.length / 2);
+  return s.length % 2 ? s[mid] : (s[mid - 1] + s[mid]) / 2;
+}
+
+// Average ranks (ties share the mean rank).
+function sbRanks(xs) {
+  const idx = xs.map((_, i) => i).sort((i, j) => xs[i] - xs[j]);
+  const r = new Array(xs.length);
+  let i = 0;
+  while (i < idx.length) {
+    let j = i;
+    while (j + 1 < idx.length && xs[idx[j + 1]] === xs[idx[i]]) j++;
+    const avg = (i + j) / 2 + 1;
+    for (let k = i; k <= j; k++) r[idx[k]] = avg;
+    i = j + 1;
+  }
+  return r;
+}
+
+function sbPearson(a, b) {
+  const n = a.length;
+  if (n < 3) return null;
+  const ma = sbMean(a), mb = sbMean(b);
+  let va = 0, vb = 0, cov = 0;
+  for (let i = 0; i < n; i++) {
+    const da = a[i] - ma, db = b[i] - mb;
+    va += da * da; vb += db * db; cov += da * db;
+  }
+  if (va === 0 || vb === 0) return null;
+  return cov / Math.sqrt(va * vb);
+}
+
+const sbSpearman = (a, b) => sbPearson(sbRanks(a), sbRanks(b));
+
+// +1 = buy bucket, −1 = sell bucket, 0 = neutral — the same thresholds as scoreToBucket.
+function sbSide(score) {
+  const bucket = scoreToBucket(score);
+  return isBuyBucket(bucket) ? 1 : isSellBucket(bucket) ? -1 : 0;
+}
+
+// Non-overlapping entries per name and side. `obs` carries idx (trading-day
+// index), side, ret and ex. An entry blocks further entries on the same name
+// and side for `window` trading days, so no two episodes of a name share a
+// forward window.
+function sbBuildEpisodes(obs, window) {
+  const bySym = new Map();
+  for (const o of obs) {
+    if (!bySym.has(o.sym)) bySym.set(o.sym, []);
+    bySym.get(o.sym).push(o);
+  }
+  const episodes = [];
+  for (const list of bySym.values()) {
+    list.sort((x, y) => x.idx - y.idx);
+    const nextOk = { 1: -Infinity, [-1]: -Infinity };
+    for (const o of list) {
+      if (o.side === 0 || o.idx < nextOk[o.side]) continue;
+      episodes.push({
+        sym: o.sym, date: o.date, idx: o.idx, side: o.side,
+        ret: o.ret, ex: o.ex,
+        signedRet: o.side * o.ret,   // > 0 = direction was right
+        signedEx: o.side * o.ex,     // > 0 = beat the book in the signalled direction
+        signedExSpy: o.exSpy == null ? null : o.side * o.exSpy,   // v3.1: same, against SPY — null when no SPY close
+      });
+      nextOk[o.side] = o.idx + window;
+    }
+  }
+  episodes.sort((x, y) => x.idx - y.idx);
+  return episodes;
+}
+
+// Circular block bootstrap over trading-day blocks `blockLen` long. Every
+// episode entered in a drawn block comes along together, so same-day
+// cross-name correlation and serial dependence inside a window are preserved.
+function sbBlockBootstrap(episodes, blockLen, statFn, rng, reps) {
+  if (episodes.length < 2) return null;
+  let minIdx = Infinity, maxIdx = -Infinity;
+  for (const e of episodes) { if (e.idx < minIdx) minIdx = e.idx; if (e.idx > maxIdx) maxIdx = e.idx; }
+  const span = maxIdx - minIdx + 1;
+  const buckets = Array.from({ length: span }, () => []);
+  for (const e of episodes) buckets[e.idx - minIdx].push(e);
+  const len = Math.max(1, Math.min(blockLen, span));
+  const blocks = Math.max(1, Math.ceil(span / len));
+  const out = [];
+  for (let r = 0; r < reps; r++) {
+    const sample = [];
+    for (let b = 0; b < blocks; b++) {
+      const start = Math.floor(rng() * span);
+      for (let j = 0; j < len; j++) {
+        const bucket = buckets[(start + j) % span];
+        for (const e of bucket) sample.push(e);
+      }
+    }
+    if (sample.length === 0) continue;
+    const v = statFn(sample);
+    if (v != null && Number.isFinite(v)) out.push(v);
+  }
+  if (out.length < reps / 2) return null;
+  out.sort((x, y) => x - y);
+  return [sbQuantile(out, 0.025), sbQuantile(out, 0.975)];
+}
+
+// Plain resampling of one name's episodes (they never overlap within a name).
+function sbIidBootstrap(values, rng, reps) {
+  if (values.length < 2) return null;
+  const out = [];
+  for (let r = 0; r < reps; r++) {
+    let s = 0;
+    for (let i = 0; i < values.length; i++) s += values[Math.floor(rng() * values.length)];
+    out.push(s / values.length);
+  }
+  out.sort((x, y) => x - y);
+  return [sbQuantile(out, 0.025), sbQuantile(out, 0.975)];
+}
+
+const sbMeanSignedEx = (eps) => sbMean(eps.map(e => e.signedEx));
+const sbBeatRate = (eps) => (eps.length ? eps.filter(e => e.signedEx > 0).length / eps.length * 100 : null);
+
+const sbMeanSignedExSpy = (eps) => sbMean(eps.map(e => e.signedExSpy));
+
+function sbEpisodeStats(eps, signalDays, window, rng, reps, spyRng) {
+  if (eps.length === 0) {
+    return { episodes: 0, signal_days: signalDays, hit_rate_pct: null, beat_book_rate_pct: null,
+             mean_return_pct: null, mean_excess_vs_book_pct: null, edge_pct: null, edge_ci95_pct: null,
+             beat_book_rate_ci95_pct: null,
+             edge_vs_spy_pct: null, edge_vs_spy_ci95_pct: null, episodes_with_spy: 0 };
+  }
+  const ci = sbBlockBootstrap(eps, window, sbMeanSignedEx, rng, reps);
+  const beatCi = sbBlockBootstrap(eps, window, sbBeatRate, rng, reps);
+  // v3.1: the SPY leg draws from its own stream, so its presence never moves the book intervals.
+  const withSpy = eps.filter(e => e.signedExSpy != null);
+  const spyCi = withSpy.length >= 2 ? sbBlockBootstrap(withSpy, window, sbMeanSignedExSpy, spyRng, reps) : null;
+  return {
+    episodes: eps.length,
+    signal_days: signalDays,
+    hit_rate_pct: sbPct(eps.filter(e => e.signedRet > 0).length, eps.length),     // direction right on raw return
+    beat_book_rate_pct: sbPct(eps.filter(e => e.signedEx > 0).length, eps.length), // direction right vs the book
+    mean_return_pct: sbRound(sbMean(eps.map(e => e.ret))),                         // raw, unsigned
+    mean_excess_vs_book_pct: sbRound(sbMean(eps.map(e => e.ex))),                  // raw, unsigned
+    edge_pct: sbRound(sbMeanSignedEx(eps)),                                        // signed: > 0 = the signal was right
+    edge_ci95_pct: ci ? [sbRound(ci[0]), sbRound(ci[1])] : null,
+    beat_book_rate_ci95_pct: beatCi ? [+beatCi[0].toFixed(1), +beatCi[1].toFixed(1)] : null,
+    edge_vs_spy_pct: withSpy.length ? sbRound(sbMeanSignedExSpy(withSpy)) : null,           // v3.1: signed, against SPY
+    edge_vs_spy_ci95_pct: spyCi ? [sbRound(spyCi[0]), sbRound(spyCi[1])] : null,
+    episodes_with_spy: withSpy.length,
+  };
+}
+
+// Mean within-day Spearman of `key` (higher = more bullish) against forward
+// return. Within a day, ranking on return and on excess-vs-book are identical.
+function sbWithinDayIC(obs, key, cfg) {
+  const byDay = new Map();
+  for (const o of obs) {
+    if (o[key] == null) continue;
+    if (!byDay.has(o.idx)) byDay.set(o.idx, []);
+    byDay.get(o.idx).push(o);
+  }
+  const ics = [];
+  for (const list of byDay.values()) {
+    if (list.length < cfg.MIN_NAMES_PER_DAY) continue;
+    const c = sbSpearman(list.map(o => o[key]), list.map(o => o.ret));
+    if (c != null) ics.push(c);
+  }
+  if (ics.length < cfg.MIN_DAYS_FOR_IC) return { ic: null, days: ics.length };
+  return { ic: sbRound(sbMean(ics)), days: ics.length };
+}
+
+// Observation-weighted mean within-name Spearman of `key` against excess
+// return. REFERENCE ONLY — see the v3.0 header note on short-sample bias.
+function sbWithinNameIC(obs, key, cfg) {
+  const bySym = new Map();
+  for (const o of obs) {
+    if (o[key] == null) continue;
+    if (!bySym.has(o.sym)) bySym.set(o.sym, []);
+    bySym.get(o.sym).push(o);
+  }
+  let wSum = 0, nSum = 0, names = 0, positive = 0;
+  for (const list of bySym.values()) {
+    if (list.length < cfg.MIN_OBS_PER_NAME) continue;
+    const c = sbSpearman(list.map(o => o[key]), list.map(o => o.ex));
+    if (c == null) continue;
+    names++; if (c > 0) positive++;
+    wSum += c * list.length; nSum += list.length;
+  }
+  return { ic: nSum > 0 ? sbRound(wSum / nSum) : null, names, names_positive: positive };
+}
+
+// Name-shuffle placebo: give every name another name's score history and
+// recompute the within-day rank IC. Each score series keeps its own
+// persistence and each return series its own path, so the null reflects how
+// far a mean IC can drift by chance in THIS panel (overlapping windows, few
+// names) rather than a textbook standard error.
+function sbPlacebo(obs, observedIc, rng, cfg) {
+  const empty = { reps: 0, null_median: null, null_p025: null, null_p975: null, observed_percentile: null };
+  if (observedIc == null) return empty;
+  const signalBySym = new Map();
+  const byDay = new Map();
+  for (const o of obs) {
+    if (!signalBySym.has(o.sym)) signalBySym.set(o.sym, new Map());
+    signalBySym.get(o.sym).set(o.idx, o.signal);
+    if (!byDay.has(o.idx)) byDay.set(o.idx, []);
+    byDay.get(o.idx).push(o);
+  }
+  const names = [...signalBySym.keys()].sort();
+  if (names.length < cfg.MIN_NAMES_PER_DAY) return empty;
+  const days = [...byDay.values()];
+  const nulls = [];
+  for (let r = 0; r < cfg.PLACEBO_REPS; r++) {
+    // Derangement by rejection: no name keeps its own scores.
+    let perm = null;
+    for (let attempt = 0; attempt < 50 && !perm; attempt++) {
+      const p = [...names];
+      for (let i = p.length - 1; i > 0; i--) {
+        const j = Math.floor(rng() * (i + 1));
+        [p[i], p[j]] = [p[j], p[i]];
+      }
+      if (p.every((donor, i) => donor !== names[i])) perm = p;
+    }
+    if (!perm) continue;
+    const donorOf = new Map(names.map((nm, i) => [nm, signalBySym.get(perm[i])]));
+    const ics = [];
+    for (const list of days) {
+      const sig = [], ret = [];
+      for (const o of list) {
+        const s = donorOf.get(o.sym)?.get(o.idx);
+        if (s == null) continue;
+        sig.push(s); ret.push(o.ret);
+      }
+      if (sig.length < cfg.MIN_NAMES_PER_DAY) continue;
+      const c = sbSpearman(sig, ret);
+      if (c != null) ics.push(c);
+    }
+    if (ics.length >= cfg.MIN_DAYS_FOR_IC) nulls.push(sbMean(ics));
+  }
+  if (nulls.length < cfg.PLACEBO_REPS / 5) return { ...empty, reps: nulls.length };
+  nulls.sort((x, y) => x - y);
+  return {
+    reps: nulls.length,
+    null_median: sbRound(sbQuantile(nulls, 0.5)),
+    null_p025: sbRound(sbQuantile(nulls, 0.025)),
+    null_p975: sbRound(sbQuantile(nulls, 0.975)),
+    observed_percentile: +(nulls.filter(v => v < observedIc).length / nulls.length * 100).toFixed(1),
+  };
+}
+
+function sbQuintiles(obs) {
+  if (obs.length < 50) return [];
+  const sorted = [...obs].sort((x, y) => x.score - y.score); // most-buy (most negative) first
+  const out = [];
+  for (let q = 0; q < 5; q++) {
+    const seg = sorted.slice(Math.floor(q * sorted.length / 5), Math.floor((q + 1) * sorted.length / 5));
+    if (seg.length === 0) continue;
+    out.push({
+      quintile: q + 1,
+      score_min: seg[0].score,
+      score_max: seg[seg.length - 1].score,
+      n: seg.length,
+      mean_return_pct: sbRound(sbMean(seg.map(o => o.ret))),
+      mean_excess_vs_book_pct: sbRound(sbMean(seg.map(o => o.ex))),
+    });
+  }
+  return out;
+}
+
+function sbDetVsLlm(obs, cfg) {
+  const both = obs.filter(o => o.det != null && o.llm != null);
+  if (both.length < 30) return { n: both.length, correlation: null, median_gap_pts: null, within_10_pts_pct: null, rank_ic_det: null, rank_ic_llm: null };
+  const gaps = both.map(o => Math.abs(o.det - o.llm));
+  const flipped = both.map(o => ({ ...o, detSignal: -o.det, llmSignal: -o.llm }));
+  return {
+    n: both.length,
+    correlation: sbRound(sbPearson(both.map(o => o.det), both.map(o => o.llm)), 3),
+    median_gap_pts: sbRound(sbMedian(gaps), 1),
+    within_10_pts_pct: sbPct(gaps.filter(g => g <= 10).length, gaps.length),
+    rank_ic_det: sbWithinDayIC(flipped, "detSignal", cfg).ic,
+    rank_ic_llm: sbWithinDayIC(flipped, "llmSignal", cfg).ic,
+  };
+}
+
+function buildScoreboard(rows, priceLookup, tradingDates, spyCloses = null) {
+  const cfg = SCOREBOARD_CFG;
+  const dateIndex = new Map(tradingDates.map((d, i) => [d, i]));
+  const windows = [...new Set(Object.values(cfg.PRIMARY_WINDOW))];
+
+  // Pass 1 — forward return per logged row, per primary window.
+  const base = [];
+  for (const row of rows) {
+    const sym = row.symbol;
+    const idx = dateIndex.get(row.date);
+    const entry = sbNum(row.price);
+    if (!sym || idx == null || !entry) continue;
+    const prices = priceLookup[sym] || {};
+    const ret = {};
+    const spyRet = {};   // v3.1: SPY close-to-close over the same trading dates
+    const spyEntry = spyCloses ? spyCloses[row.date] : null;
+    for (const n of windows) {
+      const fwdDate = tradingDates[idx + n];
+      const fwdPrice = fwdDate ? prices[fwdDate] : null;
+      if (fwdPrice && Number.isFinite(fwdPrice)) ret[n] = (fwdPrice - entry) / entry * 100;
+      const spyExit = spyCloses && fwdDate ? spyCloses[fwdDate] : null;
+      if (spyEntry > 0 && spyExit > 0) spyRet[n] = (spyExit - spyEntry) / spyEntry * 100;
+    }
+    const sma200 = sbNum(row.sma200);
+    // Naive reference rule: the further below its 200-day average, the more "buy".
+    const naive = sma200 ? -((entry / sma200) - 1) * 100 : null;
+    base.push({ row, sym, date: row.date, idx, ret, spyRet, naive });
+  }
+
+  // Pass 2 — same-day book average (equal-weight, every name scored that day).
+  const book = new Map(); // `${idx}|${window}` → { sum, n }
+  for (const b of base) {
+    for (const n of windows) {
+      if (b.ret[n] == null) continue;
+      const key = `${b.idx}|${n}`;
+      const acc = book.get(key) || { sum: 0, n: 0 };
+      acc.sum += b.ret[n]; acc.n++;
+      book.set(key, acc);
+    }
+  }
+  const bookAvg = (idx, n) => {
+    const acc = book.get(`${idx}|${n}`);
+    return acc && acc.n >= cfg.MIN_BOOK_NAMES ? acc.sum / acc.n : null;
+  };
+
+  // What the scoreboard can actually see: rows carrying a score. Rows logged
+  // before the score columns existed in their current form are blank in
+  // signals.csv and contribute nothing here.
+  const scoredDates = new Set();
+  const unscoredDates = new Set();
+  let rowsScored = 0, rowsWithoutScores = 0;
+  for (const row of rows) {
+    if (sbNum(row.composite_score) != null) { rowsScored++; scoredDates.add(row.date); }
+    else { rowsWithoutScores++; unscoredDates.add(row.date); }
+  }
+  const scoredList = [...scoredDates].sort();
+  const unscoredOnly = [...unscoredDates].filter(d => !scoredDates.has(d)).sort();
+  const sample = {
+    scored_from: scoredList[0] ?? null,
+    scored_to: scoredList[scoredList.length - 1] ?? null,
+    trading_days_scored: scoredList.length,
+    rows_scored: rowsScored,
+    rows_without_scores: rowsWithoutScores,
+    unscored_dates: unscoredOnly.length,
+    unscored_from: unscoredOnly[0] ?? null,
+    unscored_to: unscoredOnly[unscoredOnly.length - 1] ?? null,
+  };
+
+  const layers = {};
+  const bySymbol = {};
+  let layerNo = 0;
+
+  for (const [layer, window] of Object.entries(cfg.PRIMARY_WINDOW)) {
+    layerNo++;
+    const rng = sbRng(cfg.SEED + 1000 * layerNo);
+
+    const obs = [];
+    for (const b of base) {
+      const score = sbNum(b.row[`${layer}_score`]);
+      const ret = b.ret[window];
+      if (score == null || ret == null) continue;
+      const bk = bookAvg(b.idx, window);
+      if (bk == null) continue;
+      obs.push({
+        sym: b.sym, date: b.date, idx: b.idx,
+        score, signal: -score, side: sbSide(score),
+        det: sbNum(b.row[`det_${layer}`]), llm: sbNum(b.row[`llm_${layer}`]),
+        ret, ex: ret - bk, naive: b.naive,
+        exSpy: b.spyRet[window] != null ? ret - b.spyRet[window] : null,   // v3.1
+      });
+    }
+
+    const episodes = sbBuildEpisodes(obs, window);
+    const buyEps = episodes.filter(e => e.side === 1);
+    const sellEps = episodes.filter(e => e.side === -1);
+    const buyDays = obs.filter(o => o.side === 1).length;
+    const sellDays = obs.filter(o => o.side === -1).length;
+
+    const spyRng = sbRng(cfg.SEED + 1000 * layerNo + 250);   // v3.1: separate stream for the SPY intervals
+    const all = sbEpisodeStats(episodes, buyDays + sellDays, window, rng, cfg.BOOTSTRAP_REPS, spyRng);
+    const buys = sbEpisodeStats(buyEps, buyDays, window, rng, cfg.BOOTSTRAP_REPS, spyRng);
+    const sells = sbEpisodeStats(sellEps, sellDays, window, rng, cfg.BOOTSTRAP_REPS, spyRng);
+
+    const withinDay = sbWithinDayIC(obs, "signal", cfg);
+    const placebo = sbPlacebo(obs, withinDay.ic, rng, cfg);
+    const naiveDay = sbWithinDayIC(obs, "naive", cfg);
+
+    let spanDays = 0;
+    if (obs.length > 0) {
+      let lo = Infinity, hi = -Infinity;
+      for (const o of obs) { if (o.idx < lo) lo = o.idx; if (o.idx > hi) hi = o.idx; }
+      spanDays = hi - lo + 1;
+    }
+    const windowsSpanned = +(spanDays / window).toFixed(1);
+
+    const checks = {
+      enough_bets: all.episodes >= cfg.MIN_EPISODES && windowsSpanned >= cfg.MIN_WINDOWS,
+      interval_excludes_zero: !!(all.edge_ci95_pct && all.edge_ci95_pct[0] > 0),
+      beats_placebo: placebo.observed_percentile != null && placebo.observed_percentile >= 95,
+      beats_naive_rule: withinDay.ic != null && naiveDay.ic != null && withinDay.ic > naiveDay.ic,
+    };
+    const verdict = !checks.enough_bets ? "TOO_FEW_BETS"
+      : (checks.interval_excludes_zero && checks.beats_placebo && checks.beats_naive_rule) ? "EDGE"
+      : "NO_DETECTABLE_EDGE";
+
+    layers[layer] = {
+      window_days: window,
+      verdict,
+      verdict_label: VERDICT_LABEL[verdict],
+      checks,
+      // True when the interval sits wholly BELOW zero — the layer is not merely
+      // unproven, its signals have pointed the wrong way.
+      wrong_signed: !!(checks.enough_bets && all.edge_ci95_pct && all.edge_ci95_pct[1] < 0),
+      observations: obs.length,
+      windows_spanned: windowsSpanned,
+      all,
+      buys,
+      sells,
+      rank_ic: {
+        within_day: withinDay,
+        placebo,
+        naive_rule_within_day: naiveDay,
+        within_name: sbWithinNameIC(obs, "signal", cfg),
+        naive_rule_within_name: sbWithinNameIC(obs, "naive", cfg),
+      },
+      quintiles: sbQuintiles(obs),
+      det_vs_llm: sbDetVsLlm(obs, cfg),
+    };
+
+    // Per-name episode stats — what calibration-loader v1.4 hands the LLM.
+    const symRng = sbRng(cfg.SEED + 1000 * layerNo + 500);
+    const symbols = [...new Set(obs.map(o => o.sym))].sort();
+    for (const sym of symbols) {
+      const out = {};
+      for (const [sideName, side] of [["buy", 1], ["sell", -1]]) {
+        const eps = episodes.filter(e => e.sym === sym && e.side === side);
+        if (eps.length === 0) continue;
+        const sufficient = eps.length >= cfg.SYMBOL_MIN_EPISODES;
+        const ci = sufficient ? sbIidBootstrap(eps.map(e => e.signedEx), symRng, cfg.SYMBOL_BOOTSTRAP_REPS) : null;
+        out[sideName] = {
+          episodes: eps.length,
+          signal_days: obs.filter(o => o.sym === sym && o.side === side).length,
+          hits: eps.filter(e => e.signedRet > 0).length,
+          beat_book: eps.filter(e => e.signedEx > 0).length,
+          mean_return_pct: sbRound(sbMean(eps.map(e => e.ret))),
+          edge_pct: sbRound(sbMeanSignedEx(eps)),
+          edge_ci95_pct: ci ? [sbRound(ci[0]), sbRound(ci[1])] : null,
+          sufficient,
+        };
+      }
+      if (Object.keys(out).length === 0) continue;
+      if (!bySymbol[sym]) bySymbol[sym] = {};
+      bySymbol[sym][layer] = { window_days: window, ...out };
+    }
+  }
+
+  return {
+    version: "3.0",
+    config: {
+      primary_window_days: cfg.PRIMARY_WINDOW,
+      min_episodes: cfg.MIN_EPISODES,
+      min_windows: cfg.MIN_WINDOWS,
+      symbol_min_episodes: cfg.SYMBOL_MIN_EPISODES,
+      bootstrap_reps: cfg.BOOTSTRAP_REPS,
+      placebo_reps: cfg.PLACEBO_REPS,
+      seed: cfg.SEED,
+    },
+    definitions: {
+      episode: "A non-overlapping entry: the first day a name crosses a buy or sell threshold, then no new entry for that name and side until the window has elapsed.",
+      excess: "Forward return minus the equal-weight average forward return of every name scored the same day, over the same window.",
+      edge_pct: "Mean direction-signed excess return per episode. Positive means the signal pointed the right way.",
+      edge_vs_spy_pct: "The same direction-signed excess return, measured against SPY (close to close over the same trading dates) instead of the book. Reported, not graded. Null when SPY closes were not available to this run.",
+      interval: "95% circular block bootstrap over calendar blocks one window long.",
+      rank_ic: "Spearman correlation of -score with forward return across names within a day, averaged over days. Positive means better-ranked names did better.",
+      placebo: "The same rank IC after assigning each name another name's score history. observed_percentile is the share of shuffles the real scores beat.",
+      naive_rule: "Rank IC of a one-variable rule: distance below the 200-day average.",
+      within_name: "Reference only. In a short sample any price-level rule looks mean-reverting within a name, so this never grades a layer.",
+      verdict: "edge = interval excludes zero AND rank IC beats 95% of placebo shuffles AND beats the naive rule. too few bets = under min_episodes episodes or min_windows windows. Otherwise no detectable edge.",
+    },
+    sample,
+    benchmarks: {
+      book: "equal-weight average of every name scored the same day",
+      spy: spyCloses ? { available: true, closes: Object.keys(spyCloses).length } : { available: false, closes: 0 },
+    },
+    layers,
+    by_symbol: bySymbol,
+  };
+}
+
+// ─── INPUT HEALTH (v3.0) ─────────────────────────────────────────────────────
+// Which inputs are actually arriving. A column that is blank looks the same to
+// the scorer whether the field is not applicable, was never wired up, or went
+// dark last week — this separates those cases for the names currently held.
+const INPUT_HEALTH_CFG = {
+  LOOKBACK_DAYS: 20,        // trading days audited
+  REFERENCE_DAYS: 40,       // trading days before the lookback that define what "normal" was
+  CURRENT_DAYS: 3,          // a name is "current" if logged in the last N trading days
+  REGULAR_PCT: 80,          // populated on at least this share of reference days → the field is regular for that name
+  REGULAR_MIN_DAYS: 10,     // reference days needed before "regular" is judged
+  UNIVERSAL_PCT: 80,        // regular for at least this share of holdings → every holding is expected to have it
+  GAP_NULL_PCT: 20,         // blank on more than this share of lookback days → a gap
+  STALE_DAYS: 5,            // unchanged this many consecutive trading days…
+  DAILY_CADENCE_PCT: 60,    // …for a field that historically changed on at least this share of days
+  CADENCE_MIN_PAIRS: 20,    // history needed before cadence is judged
+  LIST_CAP: 60,             // cap on each field list written to accuracy.json
+};
+
+// Engine OUTPUTS logged beside the inputs — not audited as inputs.
+const INPUT_HEALTH_OUTPUT_COLUMN = /^(det_|llm_|z_|tz_|confidence_)|^(tactical|positional|strategic|composite)_(score|signal)$|^(recommendation|role)$/;
+
+function computeInputHealth(rows, tradingDates) {
+  const cfg = INPUT_HEALTH_CFG;
+  if (rows.length === 0 || tradingDates.length === 0) return null;
+
+  const isBlank = (v) => v === "" || v === null || v === undefined;
+  const lookbackDates = tradingDates.slice(-cfg.LOOKBACK_DAYS);
+  const lookbackSet = new Set(lookbackDates);
+  const referenceSet = new Set(tradingDates.slice(-(cfg.LOOKBACK_DAYS + cfg.REFERENCE_DAYS), -cfg.LOOKBACK_DAYS));
+  const currentDates = new Set(tradingDates.slice(-cfg.CURRENT_DAYS));
+  const current = [...new Set(rows.filter(r => currentDates.has(r.date)).map(r => r.symbol))].filter(Boolean).sort();
+  const currentSet = new Set(current);
+
+  // Rows per current holding, chronological.
+  const bySym = new Map(current.map(s => [s, []]));
+  for (const r of rows) if (currentSet.has(r.symbol)) bySym.get(r.symbol).push(r);
+  for (const list of bySym.values()) list.sort((a, b) => a.date.localeCompare(b.date));
+
+  const columns = Object.keys(rows[0]).filter(c => c !== "date" && c !== "symbol" && !INPUT_HEALTH_OUTPUT_COLUMN.test(c));
+  const neverPopulated = [];
+  const dark = [];
+  const partial = [];
+  const chronic = [];
+  const stale = [];
+  let retiredOnly = 0;
+
+  for (const col of columns) {
+    let ever = false;
+    for (const r of rows) { if (!isBlank(r[col])) { ever = true; break; } }
+    if (!ever) { neverPopulated.push(col); continue; }
+
+    // Per current holding: how the field behaved in the lookback vs the reference period.
+    const per = [];
+    for (const [sym, list] of bySym) {
+      let total = 0, populated = 0, refTotal = 0, refPopulated = 0, everForSym = false, last = null;
+      for (const r of list) {
+        const has = !isBlank(r[col]);
+        if (lookbackSet.has(r.date)) { total++; if (has) populated++; }
+        else if (referenceSet.has(r.date)) { refTotal++; if (has) refPopulated++; }
+        if (has) { everForSym = true; last = r.date; }
+      }
+      if (!everForSym) { per.push({ sym, total, populated, regular: false, never: true, last: null }); continue; }
+      const regular = refTotal >= cfg.REGULAR_MIN_DAYS && refPopulated / refTotal * 100 >= cfg.REGULAR_PCT;
+      per.push({ sym, total, populated, regular, never: false, last, list });
+    }
+
+    if (per.every(p => p.never)) { retiredOnly++; continue; }   // only ever populated for names no longer held
+
+    const audited = per.filter(p => p.total > 0);
+    const liveNow = audited.filter(p => p.populated / p.total * 100 >= 100 - cfg.GAP_NULL_PCT);
+    // A field every holding is expected to carry (price, RSI, the macro block…).
+    const universal = audited.length > 0 && liveNow.length / audited.length * 100 >= cfg.UNIVERSAL_PCT;
+
+    const anyPopulated = audited.some(p => p.populated > 0);
+    const darkSyms = [], gapSyms = [], chronicSyms = [];
+    let holdingDays = 0, nullDays = 0;
+    for (const p of audited) {
+      if (p.regular) {
+        // It was arriving daily for this name. Is it still?
+        holdingDays += p.total; nullDays += p.total - p.populated;
+        if (p.populated === 0) darkSyms.push({ symbol: p.sym, last_populated: p.last });
+        else if ((p.total - p.populated) / p.total * 100 > cfg.GAP_NULL_PCT) gapSyms.push(p.sym);
+      } else if (universal && p.populated / p.total * 100 < cfg.GAP_NULL_PCT) {
+        // Every other holding carries it; this one (almost) never has.
+        chronicSyms.push(p.sym);
+      }
+      // Anything else is a sporadic, event-driven field — not expected daily.
+    }
+
+    // Staleness — numeric fields with a daily cadence only.
+    const staleSyms = [];
+    let maxStale = 0;
+    for (const p of audited) {
+      if (p.never || p.populated === 0) continue;
+      const vals = [];
+      for (const r of p.list) { const v = r[col]; if (typeof v === "number" && Number.isFinite(v)) vals.push(v); }
+      if (vals.length < cfg.CADENCE_MIN_PAIRS + cfg.STALE_DAYS + 1) continue;
+      let run = 1;
+      while (run < vals.length && vals[vals.length - 1 - run] === vals[vals.length - 1]) run++;
+      const hist = vals.slice(0, vals.length - run + 1);
+      let changes = 0;
+      for (let i = 1; i < hist.length; i++) if (hist[i] !== hist[i - 1]) changes++;
+      const pairs = hist.length - 1;
+      if (pairs < cfg.CADENCE_MIN_PAIRS) continue;
+      const unchangedDays = run - 1;
+      if (changes / pairs * 100 >= cfg.DAILY_CADENCE_PCT && unchangedDays >= cfg.STALE_DAYS) {
+        staleSyms.push(p.sym);
+        if (unchangedDays > maxStale) maxStale = unchangedDays;
+      }
+    }
+
+    if (darkSyms.length > 0 && !anyPopulated) {
+      const lastPopulated = darkSyms.map(d => d.last_populated).filter(Boolean).sort().pop() ?? null;
+      dark.push({ field: col, last_populated: lastPopulated, holdings_affected: darkSyms.length });
+    } else if (darkSyms.length > 0 || gapSyms.length > 0) {
+      partial.push({
+        field: col,
+        null_pct: holdingDays > 0 ? +(nullDays / holdingDays * 100).toFixed(1) : null,
+        holdings_dark: darkSyms,
+        holdings_with_gaps: gapSyms,
+      });
+    }
+    if (chronicSyms.length > 0) chronic.push({ field: col, holdings: chronicSyms });
+    if (staleSyms.length > 0) {
+      stale.push({ field: col, days_unchanged: maxStale, holdings_affected: staleSyms.length });
+    }
+  }
+
+  // Coverage — holding-days missing from the log inside the lookback.
+  const firstSeen = new Map();
+  for (const [sym, list] of bySym) if (list.length) firstSeen.set(sym, list[0].date);
+  const present = new Set(rows.filter(r => lookbackSet.has(r.date)).map(r => `${r.date}|${r.symbol}`));
+  let expected = 0, missing = 0;
+  const missingBySymbol = {};
+  const datesWithGaps = new Set();
+  for (const d of lookbackDates) {
+    for (const sym of current) {
+      if (firstSeen.get(sym) > d) continue;
+      expected++;
+      if (!present.has(`${d}|${sym}`)) {
+        missing++;
+        missingBySymbol[sym] = (missingBySymbol[sym] || 0) + 1;
+        datesWithGaps.add(d);
+      }
+    }
+  }
+
+  dark.sort((a, b) => String(a.last_populated).localeCompare(String(b.last_populated)));
+  partial.sort((a, b) => (b.null_pct ?? 0) - (a.null_pct ?? 0));
+  stale.sort((a, b) => b.days_unchanged - a.days_unchanged);
+  const cap = (list) => list.slice(0, cfg.LIST_CAP);
+  const degraded = dark.length > 0 || partial.length > 0 || stale.length > 0 || missing > 0;
+
+  return {
+    status: degraded ? "DEGRADED" : "OK",
+    as_of: tradingDates[tradingDates.length - 1],
+    lookback_trading_days: lookbackDates.length,
+    holdings_audited: current,
+    columns_audited: columns.length,
+    columns_only_ever_populated_for_retired_names: retiredOnly,
+    never_populated: { count: neverPopulated.length, fields: cap(neverPopulated) },
+    dark: { count: dark.length, fields: cap(dark) },
+    partial: { count: partial.length, fields: cap(partial) },
+    stale: { count: stale.length, fields: cap(stale) },
+    chronic_gaps: { count: chronic.length, fields: cap(chronic) },
+    coverage: {
+      expected_holding_days: expected,
+      missing_holding_days: missing,
+      missing_by_symbol: missingBySymbol,
+      dates_with_gaps: [...datesWithGaps].sort(),
+    },
+    definitions: {
+      never_populated: "The column exists but has been blank on every row ever logged, for every name.",
+      dark: "Was arriving daily for at least one current holding (populated on most of the 40 trading days before the lookback) and is now blank for every holding throughout the lookback.",
+      partial: "Was arriving daily for a holding and is now either blank throughout the lookback for it (holdings_dark, with the last date it was populated) or blank on more than a fifth of its days (holdings_with_gaps), while other holdings still carry it.",
+      chronic_gaps: "A field nearly every holding carries that has (almost) never been populated for the listed holdings. Informational: it does not set status to DEGRADED, since it can be legitimate (a dividend yield for a non-payer).",
+      stale: "A numeric field that historically changed most days and has now been unchanged for the stated number of consecutive trading days.",
+      coverage: "Holding-days a current holding should have been logged in the lookback and was not.",
+      not_audited: "Event-driven fields that are only sometimes populated, engine outputs (scores, signals, z-scores, confidence), and fields only ever populated for names no longer held.",
+    },
+  };
+}
+
 // ─── MAIN ────────────────────────────────────────────────────────────────────
 console.log("Signal Accuracy Tracker");
 console.log("=======================");
@@ -1545,12 +2501,42 @@ if (rows.length === 0) {
   process.exit(0);
 }
 
-const priceLookup = buildPriceLookup(rows);
-const tradingDates = getTradingDates(rows);
-const forwardReturns = computeForwardReturns(rows, priceLookup, tradingDates);
+// v3.0 TRADING-CALENDAR GATE: returns and every statistic read only rows dated
+// on an NYSE session. The yesterday snapshot and streaks keep reading every
+// logged row — they report what was last logged, not a forward return.
+const loggedDates = getTradingDates(rows);
+const excludedDates = loggedDates
+  .map(d => ({ date: d, reason: nonTradingReason(d) }))
+  .filter(x => x.reason !== null);
+const tradingRows = rows.filter(r => isTradingDay(r.date));
+const calendarQuality = {
+  logged_dates: loggedDates.length,
+  trading_dates: loggedDates.length - excludedDates.length,
+  excluded_dates: excludedDates,
+  excluded_rows: rows.length - tradingRows.length,
+};
+
+// v3.0 DUPLICATE GATE: a second run on the same day appended a second row per
+// holding. Keep the LAST row per (date, symbol) — the one the price lookup
+// already resolved to — so no observation is counted twice.
+const lastRowIndex = new Map();
+tradingRows.forEach((r, i) => lastRowIndex.set(`${r.date}|${r.symbol}`, i));
+const scoredRows = tradingRows.filter((r, i) => lastRowIndex.get(`${r.date}|${r.symbol}`) === i);
+const duplicateDates = {};
+tradingRows.forEach((r, i) => {
+  if (lastRowIndex.get(`${r.date}|${r.symbol}`) !== i) duplicateDates[r.date] = (duplicateDates[r.date] || 0) + 1;
+});
+const duplicateQuality = {
+  rows_dropped: tradingRows.length - scoredRows.length,
+  by_date: duplicateDates,
+};
+
+const priceLookup = buildPriceLookup(scoredRows);
+const tradingDates = getTradingDates(scoredRows);
+const forwardReturns = computeForwardReturns(scoredRows, priceLookup, tradingDates);
 const { bySymbol, portfolio } = aggregateStats(forwardReturns);
-const yesterday = getYesterdaySnapshot(rows, tradingDates);
-const streaks = computeStreaks(rows, tradingDates);
+const yesterday = getYesterdaySnapshot(rows, loggedDates);
+const streaks = computeStreaks(rows, loggedDates);
 
 // ─── COMPUTE LAYER RELIABILITY SCORES ────────────────────────────────────────
 // A single number per layer: how reliable are its signals overall?
@@ -1603,16 +2589,31 @@ function layerReliability(portfolioStats) {
 const reliability = layerReliability(portfolio);
 
 // ─── OUTPUT ──────────────────────────────────────────────────────────────────
+// v3.1: SPY closes for the scored span — one request; null (with a reason) on any failure.
+const spy = await fetchSpyCloses(tradingDates[0], tradingDates[tradingDates.length - 1]);
+const spyQuality = {
+  available: !!spy.closes,
+  closes_loaded: spy.closes ? Object.keys(spy.closes).length : 0,
+  trading_dates_without_close: spy.closes ? tradingDates.filter(d => !(d in spy.closes)).length : null,
+  reason: spy.reason,
+};
+
+// v3.0: the evidence layer and the input audit. Both read gated rows only.
+const scoreboard = buildScoreboard(scoredRows, priceLookup, tradingDates, spy.closes);
+const inputHealth = computeInputHealth(scoredRows, tradingDates);
+
 const accuracy = {
   generated: new Date().toISOString(),
-  data_quality: csvDataQuality,   // v1.3: parse integrity — nonzero rows_skipped means run the rebuild
-  totalSignalDays: tradingDates.length,
+  data_quality: { ...csvDataQuality, calendar: calendarQuality, duplicates: duplicateQuality, spy: spyQuality },   // v1.3: parse integrity — nonzero rows_skipped means run the rebuild · v3.0: calendar + duplicate gates
+  totalSignalDays: tradingDates.length,   // v3.0: trading days only
   dateRange: {
-    first: tradingDates[0],
-    last: tradingDates[tradingDates.length - 1],
+    first: tradingDates[0] ?? null,
+    last: tradingDates[tradingDates.length - 1] ?? null,
   },
   forwardReturnsSampled: forwardReturns.length,
-  reliability,
+  reliability,          // LEGACY (v3.0): raw-direction hit rate on signal-days — superseded by `scoreboard`
+  scoreboard,           // v3.0
+  input_health: inputHealth,   // v3.0
   bySymbol,
   portfolio,
   yesterday,
@@ -1625,7 +2626,57 @@ writeFileSync(ACCURACY_PATH, JSON.stringify(accuracy, null, 2));
 console.log(`\nTracking Period: ${tradingDates[0]} → ${tradingDates[tradingDates.length - 1]} (${tradingDates.length} trading days)`);
 console.log(`Forward returns computed: ${forwardReturns.length} data points\n`);
 
-console.log("─── LAYER RELIABILITY ───");
+if (excludedDates.length > 0) {
+  const byReason = excludedDates.reduce((acc, x) => { acc[x.reason] = (acc[x.reason] || 0) + 1; return acc; }, {});
+  console.log(`Calendar gate: ${excludedDates.length} logged date(s) excluded from scoring (${Object.entries(byReason).map(([r, n]) => `${n} ${r}`).join(", ")}) — ${calendarQuality.excluded_rows} rows.`);
+}
+if (duplicateQuality.rows_dropped > 0) {
+  console.log(`Duplicate gate: ${duplicateQuality.rows_dropped} repeated (date, symbol) row(s) dropped, last row kept — ${Object.entries(duplicateDates).map(([d, n]) => `${d}×${n}`).join(", ")}.`);
+}
+console.log("");
+
+console.log("─── SCOREBOARD (episodes · excess vs same-day book · 95% block-bootstrap interval) ───");
+console.log(`  scored ${scoreboard.sample.scored_from} → ${scoreboard.sample.scored_to} (${scoreboard.sample.trading_days_scored} trading days)${scoreboard.sample.rows_without_scores > 0 ? ` · ${scoreboard.sample.rows_without_scores} logged rows carry no score${scoreboard.sample.unscored_dates > 0 ? ` (${scoreboard.sample.unscored_from} → ${scoreboard.sample.unscored_to})` : ""}` : ""}`);
+for (const [layer, L] of Object.entries(scoreboard.layers)) {
+  const a = L.all;
+  const fmt = (v) => (v == null ? "n/a" : `${v > 0 ? "+" : ""}${v.toFixed(2)}%`);
+  const ci = a.edge_ci95_pct ? `[${fmt(a.edge_ci95_pct[0])}, ${fmt(a.edge_ci95_pct[1])}]` : "[n/a]";
+  const ic = L.rank_ic.within_day.ic;
+  const icStr = ic == null ? "n/a" : `${ic > 0 ? "+" : ""}${ic.toFixed(3)}`;
+  const pc = L.rank_ic.placebo.observed_percentile;
+  const nv = L.rank_ic.naive_rule_within_day.ic;
+  console.log(`  ${layer.padEnd(11)} ${L.verdict_label.toUpperCase().padEnd(19)} episodes:${String(a.episodes).padStart(4)} (from ${a.signal_days} signal-days, ${L.windows_spanned} windows)  edge ${fmt(a.edge_pct)} ${ci}  rankIC ${icStr} (placebo pctile ${pc ?? "n/a"}, naive ${nv == null ? "n/a" : (nv > 0 ? "+" : "") + nv.toFixed(3)})${L.wrong_signed ? "  ⚠ WRONG-SIGNED" : ""}`);
+  if (a.edge_vs_spy_pct != null) {
+    const sci = a.edge_vs_spy_ci95_pct ? `[${fmt(a.edge_vs_spy_ci95_pct[0])}, ${fmt(a.edge_vs_spy_ci95_pct[1])}]` : "[n/a]";
+    console.log(`  ${"".padEnd(11)} vs SPY: edge ${fmt(a.edge_vs_spy_pct)} ${sci} on ${a.episodes_with_spy}/${a.episodes} episodes`);
+  }
+  const d = L.det_vs_llm;
+  if (d.correlation != null) {
+    console.log(`  ${"".padEnd(11)} buys ${L.buys.episodes} / sells ${L.sells.episodes} episodes · det↔llm corr ${d.correlation}, median gap ${d.median_gap_pts} pts, rankIC det ${d.rank_ic_det ?? "n/a"} / llm ${d.rank_ic_llm ?? "n/a"}`);
+  }
+}
+
+if (inputHealth) {
+  console.log(`\n─── INPUT HEALTH (last ${inputHealth.lookback_trading_days} trading days, ${inputHealth.holdings_audited.length} holdings) — ${inputHealth.status} ───`);
+  console.log(`  columns audited: ${inputHealth.columns_audited} · never populated: ${inputHealth.never_populated.count} · dark: ${inputHealth.dark.count} · partial: ${inputHealth.partial.count} · stale: ${inputHealth.stale.count} · missing holding-days: ${inputHealth.coverage.missing_holding_days}/${inputHealth.coverage.expected_holding_days}`);
+  if (inputHealth.status === "DEGRADED") {
+    console.warn("⚠".repeat(34));
+    for (const f of inputHealth.dark.fields) console.warn(`⚠ DARK    ${f.field} — last populated ${f.last_populated} (${f.holdings_affected} holding(s))`);
+    for (const f of inputHealth.stale.fields) console.warn(`⚠ STALE   ${f.field} — unchanged ${f.days_unchanged} trading days (${f.holdings_affected} holding(s))`);
+    for (const f of inputHealth.partial.fields.slice(0, 25)) console.warn(`⚠ PARTIAL ${f.field} — ${f.null_pct}% blank${f.holdings_dark.length ? ` · dark for ${f.holdings_dark.map(h => `${h.symbol} (last ${h.last_populated})`).join(", ")}` : ""}${f.holdings_with_gaps.length ? ` · gaps for ${f.holdings_with_gaps.join(", ")}` : ""}`);
+    if (inputHealth.partial.count > 25) console.warn(`⚠ … ${inputHealth.partial.count - 25} more partial field(s) in accuracy.json → input_health.partial`);
+    if (inputHealth.coverage.missing_holding_days > 0) console.warn(`⚠ MISSING ${Object.entries(inputHealth.coverage.missing_by_symbol).map(([s, n]) => `${s}×${n}`).join(", ")}`);
+    console.warn("⚠".repeat(34));
+  }
+  if (inputHealth.chronic_gaps.count > 0) {
+    console.log(`  chronic gaps (${inputHealth.chronic_gaps.count}): ${inputHealth.chronic_gaps.fields.slice(0, 12).map(f => `${f.field} → ${f.holdings.join(",")}`).join(" · ")}${inputHealth.chronic_gaps.count > 12 ? " · …" : ""}`);
+  }
+  if (inputHealth.never_populated.count > 0) {
+    console.log(`  never populated (${inputHealth.never_populated.count}): ${inputHealth.never_populated.fields.slice(0, 20).join(", ")}${inputHealth.never_populated.count > 20 ? ", …" : ""}`);
+  }
+}
+
+console.log("\n─── LAYER RELIABILITY (legacy — raw direction on signal-days) ───");
 for (const [layer, r] of Object.entries(reliability)) {
   const hitStr = r.hit_rate != null ? `${r.hit_rate}%` : "N/A";
   const retStr = r.avg_return != null ? `${r.avg_return > 0 ? "+" : ""}${r.avg_return}%` : "N/A";
