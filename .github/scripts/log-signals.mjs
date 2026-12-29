@@ -342,6 +342,21 @@ import { readFileSync, writeFileSync, mkdirSync, existsSync } from "fs";
 //   Still: every schema change to this file should build on the CURRENT
 //   deployed header, so the repair is never needed.
 
+// ── V8.9.1 (December 2026): SAME-DAY RE-RUNS REPLACE, NOT APPEND (CSV).
+//   The JSONL block has always replaced today's entry on a re-run; the CSV
+//   block appended unconditionally. Five dates on which the pipeline ran
+//   twice (2026-10-29, 11-03, 12-08, 12-16, 12-17) therefore left 70 extra
+//   (date, symbol) rows in signals.csv — every holding scored twice that day,
+//   one row per run — and signal-accuracy counted each twice. The CSV write
+//   now drops any existing rows dated today before writing today's rows, so
+//   the file holds one row per holding per day, as its header comment says.
+//   Only rows whose first cell is today's date are touched; the header, the
+//   schema migration, the row contents and every other date are unchanged.
+//   The 70 historical duplicates are not removed here — the Rebuild
+//   signals.csv workflow (rebuild-signals-csv v2.3) clears them, and
+//   signal-accuracy v3.0 already ignores them when scoring.
+//   No header change: no paired deploy, no migration.
+//
 // ── V8.9.0 (December 2026): HOLDINGS SWAP telemetry — NOW out, JPM in
 //   (fetch-market-data v4.22 / score-engine V8.8 / generate-signals v8.9.0
 //   sync; 15 holdings preserved). BUILT ON V8.8.0 (NVDA add) — every prior swap
@@ -1945,13 +1960,24 @@ for (const s of normalized) {
 }
 
 // Append (or create)
+// V8.9.1: idempotent re-runs, mirroring the JSONL block below — rows already
+// logged for today's date are replaced, not duplicated. Cells never contain a
+// newline (esc() quotes commas and quotes only), so one line is one row and
+// the date is always the first cell.
+let csvReplaced = 0;
 if (csvExists) {
-  const existing = readFileSync(CSV_PATH, "utf-8");
-  writeFileSync(CSV_PATH, existing + csvContent);
+  const existingLines = readFileSync(CSV_PATH, "utf-8").split("\n");
+  const keptLines = existingLines.filter((line, i) => i === 0 || !line.startsWith(`${date},`));
+  csvReplaced = existingLines.length - keptLines.length;
+  let kept = keptLines.join("\n");
+  if (!kept.endsWith("\n")) kept += "\n";
+  writeFileSync(CSV_PATH, kept + csvContent);
 } else {
   writeFileSync(CSV_PATH, csvContent);
 }
-console.log(`✓ CSV: ${normalized.length} rows appended to ${CSV_PATH}`);
+console.log(csvReplaced > 0
+  ? `✓ CSV: ${normalized.length} rows written to ${CSV_PATH} — replaced ${csvReplaced} row(s) already logged for ${date}`
+  : `✓ CSV: ${normalized.length} rows appended to ${CSV_PATH}`);
 
 // ─── 2. JSONL LOG ────────────────────────────────────────────────────────────
 // One complete JSON object per day — machine-readable, full fidelity.
