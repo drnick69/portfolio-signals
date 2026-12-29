@@ -1,5 +1,11 @@
 #!/usr/bin/env node
 // send-email.mjs — Sends the generated signal email via Gmail SMTP
+//
+// Dec 2026 (generate-signals v8.9.1 sync): the plain-text fallback labels the
+// four daily slots as RANKS (a forced rank — one name fills each slot every
+// day) and prints BUY / TRIM beside one only when that slot's own score
+// crosses the bucket thresholds, matching the HTML body. The subject line,
+// transport and HTML body are unchanged.
 
 import { readFileSync } from "fs";
 import { createTransport } from "nodemailer";
@@ -21,16 +27,27 @@ async function main() {
   // Build a plain-text summary for email subject
   const subject = `[Signal ${date}] ⚡${assignments.tacticalBuy} 📐${assignments.positionalBuy} 🏗️${assignments.strategicBuy} ✂️${assignments.trim}`;
 
+  // A slot is a forced daily rank; a signal exists only when the slot's own
+  // score crosses the bucket thresholds (same cut-offs as the HTML body).
+  const findHolding = sym => (data.normalized || []).find(s => s.symbol === sym);
+  const slotSignal = (slot, s) => {
+    if (!s) return null;
+    if (slot === "trim") { const v = s.composite?.score; return v == null ? null : v > 59 ? "STRONG TRIM" : v > 24 ? "TRIM" : null; }
+    const layer = slot === "tacticalBuy" ? "tactical" : slot === "positionalBuy" ? "positional" : "strategic";
+    const v = s[layer]?.score; return v == null ? null : v <= -60 ? "STRONG BUY" : v <= -25 ? "BUY" : null;
+  };
+  const slotLine = slot => `${String(assignments[slot] ?? "—").padEnd(6)} (${slotSignal(slot, findHolding(assignments[slot])) || "no signal"})`;
+
   // Plain text fallback with rankings
   const rankingText = data.normalized
     ? [...data.normalized]
         .sort((a, b) => (a.z?.composite ?? 0) - (b.z?.composite ?? 0))
         .map((s, i) => {
           const role =
-            s.symbol === assignments.tacticalBuy   ? "TAC BUY" :
-            s.symbol === assignments.positionalBuy  ? "POS BUY" :
-            s.symbol === assignments.strategicBuy   ? "STR BUY" :
-            s.symbol === assignments.trim           ? "TRIM" : "HOLD";
+            s.symbol === assignments.tacticalBuy   ? "TAC #1" :
+            s.symbol === assignments.positionalBuy  ? "POS #1" :
+            s.symbol === assignments.strategicBuy   ? "STR #1" :
+            s.symbol === assignments.trim           ? "TRIM #1" : "—";
           const km = s.key_metric ? `${s.key_metric.name}: ${s.key_metric.value}` : "";
           const price = s.price?.current ? `$${s.price.current.toFixed(2)}` : "—";
           return `  ${String(i+1).padStart(2)}. ${s.symbol.padEnd(7)} ${price.padStart(10)}  Comp:${String(s.composite?.score ?? 0).padStart(4)}  T:${String(s.tactical?.score ?? 0).padStart(4)} P:${String(s.positional?.score ?? 0).padStart(4)} S:${String(s.strategic?.score ?? 0).padStart(4)}  [${role.padEnd(7)}]  ${km}`;
@@ -40,10 +57,10 @@ async function main() {
   const plainText = `PORTFOLIO STRATEGY SIGNAL — ${date}
 
 ═══════════════════════════════════════
-  TACTICAL BUY:   ${assignments.tacticalBuy}
-  POSITIONAL BUY: ${assignments.positionalBuy}
-  STRATEGIC BUY:  ${assignments.strategicBuy}
-  TRIM:           ${assignments.trim}
+  RANK #1 TACTICAL:   ${slotLine("tacticalBuy")}
+  RANK #1 POSITIONAL: ${slotLine("positionalBuy")}
+  RANK #1 STRATEGIC:  ${slotLine("strategicBuy")}
+  RANK #1 TRIM:       ${slotLine("trim")}
 ═══════════════════════════════════════
 
 COMPOSITE RANKINGS (1=best buy, 11=weakest):
