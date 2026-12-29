@@ -368,6 +368,18 @@
 //   the prompt carries them, as for UBER, CVX and NVDA.
 //   Jargon list (soft, every row): ROTCE, P/TBV, "tangible book", CET1, NII and
 //   "net interest income" join P/E, RSI and the rest.
+//
+// v2.9 (December 2026): RANK IS NOT A SIGNAL (generate-signals v8.9.1 sync).
+//   One RULES line added to SYSTEM_PROMPT; nothing else changes. Each data row
+//   carries a "role" (TACTICAL_BUY / POSITIONAL_BUY / STRATEGIC_BUY / TRIM /
+//   HOLD) that the prompt never explained. It is a FORCED DAILY RANK — exactly
+//   one holding fills each of the four slots every day whatever the scores
+//   are — so a holding can carry role "TRIM" on a near-zero score (KOF on
+//   2026-12-25: composite 4, recommendation HOLD). The new line tells the
+//   model to read role as a ranking and take direction only from
+//   "recommendation" and the three "_signal" fields. The pill on the Claire
+//   tab already renders "recommendation", the row builder, verification gate
+//   and ensemble are untouched, and PORTFOLIO is unchanged.
 // ────────────────────────────────────────────────────────────────────────────────
 
 import fs from "fs/promises";
@@ -453,6 +465,7 @@ RULES:
 - If nothing interesting is happening, say that honestly. Boring is fine. "Microsoft is quiet — the AI infrastructure story keeps grinding along without any drama" is a good output.
 - Ground the sentence in what's actually driving the ticker (the business, the commodity, the macro factor) rather than the score itself. She cares about why, not the number.
 - Any number you state must come directly from the data rows provided — never from memory. If you can't point to it in the row, leave the number out.
+- The "role" field in a row is a daily ranking, not a call: exactly one holding is ranked first in each of four slots every day no matter what the scores are, so a role of "TRIM" does not mean anything is wrong with that holding and a role ending in "_BUY" does not mean it is a bargain. Take direction only from "recommendation" and the three "_signal" fields.
 
 EXAMPLES of the voice:
 - "L3Harris is down a bit, but defense spending is on a steady tailwind, so nothing has really changed about the business."
