@@ -1,4 +1,4 @@
-// ─── rebuild-signals-csv.mjs v2.2 ────────────────────────────────────────────
+// ─── rebuild-signals-csv.mjs v2.3 ────────────────────────────────────────────
 // Rebuilds docs/history/signals.csv from docs/history/daily-log.jsonl under the
 // CURRENT log-signals header. The repair tool for the CSV: run it (Actions →
 // "Rebuild signals.csv") whenever log-signals reports a header mismatch that is
@@ -87,6 +87,35 @@
 //   from the daily-log it wrote, and reconciling: every shared cell on the NVDA
 //   and CVX rows matches across all 410 columns (the six NOT_IN_JSONL excepted).
 //
+// v2.3 (December 2026): EARLY SCORES RECOVERED + NOTHING DROPPED ON REBUILD.
+//   • BARE-NUMBER LAYER SCORES. The 32 daily-log entries from 2026-03-07 to
+//     2026-04-17 predate the hybrid engine and store each layer as a bare
+//     number (tactical: -15), not an object ({ det, llm, blended, signal }).
+//     blended() read `.blended ?? .score` off that number and got nothing, so
+//     all 352 of those rows came out of every rebuild with blank
+//     tactical_score / positional_score / strategic_score / composite_score —
+//     and signal-accuracy, which skips a row with no score, has been scoring
+//     from 2026-04-21 while reporting the full date range. blended() now
+//     returns a bare number as the score. (`h[l] || {}` also turned a genuine
+//     score of 0 into an empty object; that is covered by the same change.)
+//     det_* / llm_* / *_signal / recommendation stay blank on those rows —
+//     the pre-hybrid log never held them.
+//   • CARRY-OVER FOR THE SIX NOT-IN-JSONL COLUMNS. z_tactical, z_positional,
+//     z_strategic and confidence_level / _score / _missing are written by
+//     log-signals straight to the CSV and never to the JSONL, so a rebuild
+//     used to blank them on every row. They have been populated since late
+//     October 2026 (~620 rows), and a rebuild today would have erased them.
+//     A rebuilt row now takes those six cells from the file being replaced
+//     when that file has a parseable row for the same (date, symbol). Rows it
+//     cannot supply stay blank, as before. The count is printed.
+//   • DUPLICATES. Unchanged behaviour, stated because it now matters: the
+//     rebuild emits one row per holding per daily-log entry, so the 70
+//     repeated (date, symbol) rows the CSV picked up on five double-run days
+//     disappear on the next rebuild. log-signals (same date) no longer
+//     appends them.
+//   Header source, extractors, backups, validation and the reconciliation
+//   report are untouched.
+//
 // Formatting matches log-signals exactly where the JSONL allows: z_composite to
 // 3 decimals, regime_pmi to 2, booleans as "true"/"false", div_flagged joined
 // with ";", every value through the same esc() quoting. Rows are emitted in
@@ -152,7 +181,8 @@ function loadHeader() {
 const num     = (v) => (typeof v === "number" ? v : null);
 const price   = (h) => num(h.price) ?? h.price?.current ?? null;
 const layer   = (h, l) => h[l] || {};
-const blended = (h, l) => layer(h, l).blended ?? layer(h, l).score ?? null;
+// v2.3: pre-hybrid entries hold the layer as a bare number — that number IS the score.
+const blended = (h, l) => (typeof h[l] === "number" ? h[l] : layer(h, l).blended ?? layer(h, l).score ?? null);
 const fixed   = (v, d) => (typeof v === "number" ? v.toFixed(d) : v);
 const kmName  = (h) => typeof h.key_metric === "string" ? h.key_metric.split(": ")[0] : (h.key_metric?.name ?? null);
 const kmValue = (h) => typeof h.key_metric === "string"
@@ -369,17 +399,28 @@ function main() {
   console.log(`Loaded ${entries.length} daily-log entries (${entries[0]?.date} → ${entries[entries.length - 1]?.date})`);
 
   // 3. Emit rows under the current header
+  // v2.3: the file being replaced is the only source for the NOT_IN_JSONL
+  // columns — carry those cells over for every (date, symbol) it can parse.
+  const carrySource = oldText ? parseOwn(oldText) : null;
+  let carriedCells = 0, carriedRows = 0;
   const out = [COLS.join(",")];
   const perSymbol = {};
   const filled = Object.fromEntries(COLS.map(c => [c, 0]));
   for (const entry of entries) {
     for (const h of entry.holdings) {
       if (!h?.symbol) continue;
+      const prev = carrySource?.rows.get(`${entry.date}|${h.symbol}`);
+      let carriedThisRow = false;
       const cells = COLS.map(c => {
-        const v = extract(c, h, entry);
+        let v = extract(c, h, entry);
+        if ((v == null || v === "") && prev && NOT_IN_JSONL.has(c) && prev[c] != null && prev[c] !== "") {
+          v = prev[c];
+          carriedCells++; carriedThisRow = true;
+        }
         if (v != null && v !== "") filled[c]++;
         return esc(v ?? "");
       });
+      if (carriedThisRow) carriedRows++;
       out.push(cells.join(","));
       perSymbol[h.symbol] = (perSymbol[h.symbol] || 0) + 1;
     }
@@ -394,6 +435,7 @@ function main() {
   }
   writeFileSync(CSV_PATH, newText);
   console.log(`✓ Wrote ${out.length - 1} rows × ${COLS.length} columns → ${CSV_PATH} (uniform width verified)`);
+  console.log(`  Carried over from the replaced file (columns the JSONL never held): ${carriedCells} cells on ${carriedRows} rows`);
 
   // 5. Reconciliation against the file being replaced
   if (oldText) {
@@ -441,7 +483,7 @@ function main() {
   console.log("\nPer-symbol row counts:");
   for (const [sym, n] of Object.entries(perSymbol).sort()) console.log(`  ${sym.padEnd(8)} ${n}`);
   const never = COLS.filter(c => filled[c] === 0 && !NOT_IN_JSONL.has(c));
-  console.log(`\nBlank by design (never written to the JSONL): ${[...NOT_IN_JSONL].join(", ")}`);
+  console.log(`\nNever written to the JSONL (carried over from the replaced file where it had them, blank otherwise): ${[...NOT_IN_JSONL].join(", ")}`);
   if (never.length) console.log(`Blank in every rebuilt row (no data logged yet, or no JSONL source): ${never.join(", ")}`);
   console.log("\nDONE.");
 }
