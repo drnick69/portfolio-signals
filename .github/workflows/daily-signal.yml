@@ -36,6 +36,9 @@ jobs:
         run: node .github/scripts/fetch-market-data.mjs
      
       - name: Compute signal accuracy
+        env:
+          ALPK: ${{ secrets.ALPK }}   # SPY daily closes for the edge-vs-SPY leg (signal-accuracy v3.1); absent → that leg is skipped
+          ALPS: ${{ secrets.ALPS }}
         run: node .github/scripts/signal-accuracy.mjs
 
       - name: Generate Portfolio Signals
