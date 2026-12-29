@@ -162,11 +162,23 @@
       MA: { name: "Mastercard", accent: "#c65b52" }, ISRG: { name: "Intuitive Surgical", accent: "#4a9db5" },
       NVDA: { name: "NVIDIA", accent: "#c8ff00" },   // v8.8.0 ADD
     };
+    // Dec 2026 (generate-signals v8.9.1 sync): the four daily slots are a FORCED
+    // RANK — exactly one name fills each slot every day whatever the scores are.
+    // They are labelled as ranks; BUY / TRIM is shown beside one only when that
+    // slot's own score crosses the bucket thresholds (slotSignal below).
     const ROLES = {
-      tacticalBuy: { label: "TACTICAL BUY", icon: "⚡", color: "#00ff88", bg: "rgba(0,255,136,0.08)", border: "rgba(0,255,136,0.25)" },
-      positionalBuy: { label: "POSITIONAL BUY", icon: "📐", color: "#4ecdc4", bg: "rgba(78,205,196,0.08)", border: "rgba(78,205,196,0.25)" },
-      strategicBuy: { label: "STRATEGIC BUY", icon: "🏗️", color: "#5b8dee", bg: "rgba(91,141,238,0.08)", border: "rgba(91,141,238,0.25)" },
-      trim: { label: "TRIM", icon: "✂️", color: "#ff6b6b", bg: "rgba(255,107,107,0.08)", border: "rgba(255,107,107,0.25)" },
+      tacticalBuy: { label: "RANK #1 TACTICAL", short: "TAC #1", icon: "⚡", color: "#00ff88", bg: "rgba(0,255,136,0.08)", border: "rgba(0,255,136,0.25)" },
+      positionalBuy: { label: "RANK #1 POSITIONAL", short: "POS #1", icon: "📐", color: "#4ecdc4", bg: "rgba(78,205,196,0.08)", border: "rgba(78,205,196,0.25)" },
+      strategicBuy: { label: "RANK #1 STRATEGIC", short: "STR #1", icon: "🏗️", color: "#5b8dee", bg: "rgba(91,141,238,0.08)", border: "rgba(91,141,238,0.25)" },
+      trim: { label: "RANK #1 TRIM", short: "TRIM #1", icon: "✂️", color: "#ff6b6b", bg: "rgba(255,107,107,0.08)", border: "rgba(255,107,107,0.25)" },
+    };
+    // Same cut-offs as scoreColor: ≤ -25 buy, ≤ -60 strong buy (on the slot's own
+    // layer); > 24 trim, > 59 strong trim (on composite). null = no signal.
+    const slotSignal = (slot, s) => {
+      if (!s) return null;
+      if (slot === "trim") { const v = s.composite?.score; return v == null ? null : v > 59 ? "STRONG TRIM" : v > 24 ? "TRIM" : null; }
+      const layer = slot === "tacticalBuy" ? "tactical" : slot === "positionalBuy" ? "positional" : "strategic";
+      const v = s[layer]?.score; return v == null ? null : v <= -60 ? "STRONG BUY" : v <= -25 ? "BUY" : null;
     };
     const scoreColor = s => s<=-60?"#00ff88":s<=-25?"#4ecdc4":s<=24?"#8899aa":s<=59?"#f4a261":"#ff6b6b";
     const zColor = z => z<=-1.5?"#00ff88":z<=-0.5?"#4ecdc4":z<=0.5?"#8899aa":z<=1.5?"#f4a261":"#ff6b6b";
@@ -239,6 +251,7 @@
         const det = s._scoring?.deterministic ?? ""; const llm = s._scoring?.llm ?? "";
         return `<div class="signal-card" style="background:${r.bg};border:1px solid ${r.border}" onclick="showDetail('${sym}')">
           <div class="label" style="color:${r.color}">${r.icon} ${r.label}</div>
+          <div style="margin:-2px 0 8px">${slotSignal(key, s) ? `<span class="role-badge" style="border:1px solid ${r.border};color:${r.color}">${slotSignal(key, s)}</span>` : `<span style="font-size:9px;color:#556677;letter-spacing:0.06em">NO SIGNAL</span>`}</div>
           <div class="ticker">${sym}</div><div class="name">${h.name||""}</div>
           <div class="summary">${(s.composite?.summary||"").slice(0,100)}</div>
           <div class="scores"><span>Raw</span><span class="val" style="color:${scoreColor(s.composite?.score||0)}">${s.composite?.score??"—"}</span>
@@ -247,7 +260,8 @@
 
       const rows = sorted.map((s,i) => {
         const role = getRole(s.symbol); const r = role ? ROLES[role] : null; const h = HOLDINGS[s.symbol]||{}; const km = s.key_metric;
-        const badge = r ? `<span class="role-badge" style="background:${r.bg};border:1px solid ${r.border};color:${r.color}">${r.icon} ${r.label}</span>` : `<span class="role-badge" style="background:rgba(85,102,119,0.04);border:1px solid rgba(85,102,119,0.12);color:#556677">━ HOLD</span>`;
+        const slotSig = role ? slotSignal(role, s) : null;
+        const badge = r ? `<span class="role-badge" style="background:${r.bg};border:1px solid ${r.border};color:${r.color};white-space:nowrap">${r.icon} ${r.short}${slotSig ? ` · ${slotSig}` : ""}</span>` : `<span style="color:#334455">—</span>`;
         const det = s._scoring?.deterministic??""; const llm = s._scoring?.llm??"";
         return `<tr onclick="showDetail('${s.symbol}')" style="cursor:pointer">
           <td style="color:#334455">${i+1}</td>
@@ -269,7 +283,7 @@
         <div class="signal-section"><div class="section-title">DAILY SIGNAL</div><div class="signal-grid">${cards}</div></div>
         <div class="ranking"><div class="section-title">COMPOSITE RANKINGS</div><div class="section-sub">D = deterministic, L = LLM, blended 50/50</div>
           <table><thead><tr><th>#</th><th>HOLDING</th><th style="text-align:right">PRICE</th><th style="text-align:center">COMP</th>
-          <th style="text-align:center">TAC</th><th style="text-align:center">POS</th><th style="text-align:center">STR</th><th>ROLE</th><th>KEY METRIC</th></tr></thead>
+          <th style="text-align:center">TAC</th><th style="text-align:center">POS</th><th style="text-align:center">STR</th><th>RANK SLOT</th><th>KEY METRIC</th></tr></thead>
           <tbody>${rows}</tbody></table></div>`;
     }
 
