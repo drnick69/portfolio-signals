@@ -1,5 +1,70 @@
 #!/usr/bin/env node
-// fetch-market-data.mjs v4.22 — Finnhub (quotes) + TwelveData (technicals) + FRED (macro) + NY Fed (GSCPI) + Alpaca (bars) + SEC EDGAR (tangible book)
+// fetch-market-data.mjs v4.24 — Finnhub (quotes) + TwelveData (technicals) + FRED (macro) + NY Fed (GSCPI) + Alpaca (bars) + SEC EDGAR (tangible book)
+//
+// v4.24 (December 2026): NVDA Q3 FY27 PER-PRINT REVIEW + UBER DELIVERY HERO
+// STATE. Built on v4.23 — deploy this one, not both.
+// NVDA — the per-print config, overdue since the 2026-11-17 print (the driver
+// has been emitting NULL / driver_stale, base triple, since 2026-11-18):
+//   • Q3 FY27 actuals and the Q4 FY27 guide from NVIDIA's release of
+//     2026-11-17: revenue $115,844M; guide $130.0B ±3%; gross margin 74.8%
+//     GAAP / 74.9% non-GAAP; Q4 gross-margin guide 71.0–72.0%. The prior guide
+//     ($108.0B) makes the beat +7.3%; the running average over 15 beats is 8.0%.
+//   • THE DRIVER IS NOW COMPARED PER WEEK. NVIDIA's Q4 FY27 "includes an
+//     additional week" (14 weeks, ending 2027-01-31). Unadjusted, $130.0B on
+//     $115.84B is +12.2% → EXPANSION; per week it is +4.2% → MODERATION. The
+//     driver exists to read the capex cycle, not the calendar, and the
+//     unadjusted figure fails twice: it fakes an expansion now, and it would
+//     fake a DIGESTION next quarter when a 13-week Q1 FY28 guide is set against
+//     a 14-week base. nvdaCycleRegime() therefore divides each side by its
+//     week count (two new constants). With 13 and 13 the result is identical
+//     to v4.23's, to the decimal. guided_sequential_growth_pct carries the
+//     per-week figure — it is what score-engine and generate-signals band on,
+//     so neither needs a change to agree; the unadjusted figure travels beside
+//     it as guided_sequential_growth_raw_pct.
+//   • GROSS-MARGIN CANARY still reads the REPORTED margin (74.9 → INTACT). The
+//     Q4 guide midpoint (71.5) is below the 73 intact line: a print inside the
+//     guide flips the canary to DEGRADED at the next review, not before.
+//   • ⚠ NVDA_NEXT_PRINT_DATE IS A PLACEHOLDER (2027-02-24). NVIDIA had not
+//     announced the Q4 FY27 date when this was written; it usually sets the
+//     call in late January. The EARLIER of the two plausible Wednesdays was
+//     chosen deliberately: if it is wrong, the driver goes stale (base triple)
+//     a week early rather than scoring an old regime a week late. Replace it,
+//     and the reaction date, when NVIDIA announces.
+//   • NOT in this file and NOT changed: nvda-strategy.jsx (project knowledge)
+//     still carries the Q2 FY27 figures and the unadjusted formula.
+// UBER — UBER_DH_OFFER_STATE "acceptance_period" → "regulatory_review". The
+//   tender succeeded: about 87.13% of Delivery Hero's share capital after the
+//   additional acceptance period ended 2026-11-24 (announced 2026-11-27);
+//   merger-control and other clearances outstanding, completion expected H2
+//   2027. Still scored STANDALONE (dh_basis_scored flips only on "closed").
+//   NOT reviewed here: UBER_AV_SUPPLY_REGIME_STATE and its last-reviewed date
+//   (2026-10-27) — the Q3 call was a listed review trigger and that read is a
+//   judgment about AV supply, not a number in a release. Its 90-day staleness
+//   warning will fire on schedule.
+//
+// v4.23 (December 2026): DIVIDEND YIELD TRACKS PRICE AGAIN. Nothing else changes.
+// dividend_yield was Finnhub's metric.dividendYieldIndicatedAnnual, passed
+// straight through. That field stopped moving on 2026-08-19/20 for every
+// holding at once (the P/E in the same response kept changing daily): MSFT has
+// read 0.79485 on every run since, while its price ranged $428-$528. Before
+// the freeze, yield × price was near-constant (MSFT ~$3.67, LIN ~$6.40, MA
+// ~$3.48 — the annual dividends), i.e. the field was dividend ÷ price; after
+// it, the yield is whatever it was that day. The score engine reads this in
+// 14 places (data.valuation.dividendYield).
+// resolveDividendYield() now derives the yield from Finnhub's own dividend per
+// share (dividendPerShareTTM, else dividendPerShareAnnual) over today's price,
+// and uses it ONLY when it lands within 0.6x-1.6x of the indicated figure. The
+// band is the unit check: an ADR whose dividend is quoted in another currency
+// (KOF, GLNCY, AMKBY) produces a ratio far outside it and keeps the indicated
+// value, exactly as before. If the per-share fields are absent from the
+// response, every holding keeps the indicated value, exactly as before. So the
+// worst case of this change is the v4.22 behaviour.
+// ⚠ NOT VERIFIED AGAINST A LIVE FINNHUB RESPONSE — this file was changed
+// without API access. The run log prints one [FH-DIV] line per holding saying
+// which path it took; read those on the first run. TTM dividends sit a few
+// percent under the indicated (latest × 4) rate for names that raised the
+// payout in the last year, so expect a small one-time step down in yield for
+// those.
 //
 // v4.22 (December 2026): HOLDINGS SWAP — sold NOW (ServiceNow /
 // ai_workflow_quality_compounder), bought JPM (JPMorgan Chase /
@@ -587,6 +652,31 @@ async function fetchJSON(url, label) {
   }
 }
 
+// ─── DIVIDEND YIELD (v4.23) ──────────────────────────────────────────────────
+// Pure — tested. Finnhub's indicated yield froze in August 2026; rebuild it
+// from dividend per share ÷ today's price, and accept the result only when it
+// sits near the indicated figure (the band rejects a per-share dividend quoted
+// in a different currency from the price — ADRs). Anything else returns the
+// indicated value untouched.
+const DIV_YIELD_BAND_LOW  = 0.6;
+const DIV_YIELD_BAND_HIGH = 1.6;
+function resolveDividendYield(metrics, price) {
+  const pos = v => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : null);
+  const raw = metrics?.dividendYieldIndicatedAnnual ?? null;
+  const indicated = pos(raw);
+  const dps = pos(metrics?.dividendPerShareTTM) ?? pos(metrics?.dividendPerShareAnnual);
+  const keep = (note) => ({ value: raw, basis: raw == null ? "none" : "finnhub_indicated", note });
+  if (indicated == null) return keep("no indicated yield to check a derived one against");
+  if (dps == null) return keep("no dividend-per-share field in the response");
+  if (pos(price) == null) return keep("no price");
+  const derived = +(dps / price * 100).toFixed(5);
+  const ratio = derived / indicated;
+  if (ratio < DIV_YIELD_BAND_LOW || ratio > DIV_YIELD_BAND_HIGH) {
+    return keep(`derived ${derived}% is ${ratio.toFixed(2)}x the indicated ${indicated}% — outside ${DIV_YIELD_BAND_LOW}-${DIV_YIELD_BAND_HIGH}x, units likely differ`);
+  }
+  return { value: derived, basis: "dps_over_price", note: `dividend/share ${dps} ÷ $${price} (indicated was ${indicated}%)` };
+}
+
 // ─── STAGE 1: FINNHUB QUOTES (60 calls/min — plenty for 15 symbols) ────────
 // Each call returns: c (current), d (change $), dp (change %), h (high), l (low), o (open), pc (prev close)
 // Plus we get basic financials from /stock/metric for PE, PB, div yield, 52w range, ROI, op margin.
@@ -611,6 +701,7 @@ async function fetchQuotes() {
     const price = q?.c ?? null;
     const w52h = metrics["52WeekHigh"] ?? null;
     const w52l = metrics["52WeekLow"] ?? null;
+    const divYield = resolveDividendYield(metrics, price);   // v4.23
 
     result[sym.symbol] = {
       price: price,
@@ -626,7 +717,7 @@ async function fetchQuotes() {
         ? +((price - w52l) / (w52h - w52l) * 100).toFixed(1) : null,
       pe: metrics["peBasicExclExtraTTM"] ?? metrics["peTTM"] ?? null,
       pb: metrics["pbQuarterly"] ?? metrics["pbAnnual"] ?? null,
-      dividend_yield: metrics["dividendYieldIndicatedAnnual"] ?? null,
+      dividend_yield: divYield.value,   // v4.23: dividend/share ÷ price when it checks out, else Finnhub's indicated yield
       beta: metrics["beta"] ?? null,
       market_cap: metrics["marketCapitalization"] ?? null,
       // Fundamentals (used primarily by LIN/LHX/TMO/MSFT/NOW strategic layers).
@@ -637,6 +728,7 @@ async function fetchQuotes() {
 
     const p = result[sym.symbol];
     console.log(`  [FH] ✓ ${sym.symbol}: $${p.price ?? "—"} (${p.change_pct >= 0 ? "+" : ""}${p.change_pct}%) 52w:${p.week52_position_pct ?? "—"}%`);
+    if (divYield.basis !== "none") console.log(`  [FH-DIV] ${sym.symbol}: yield ${divYield.value}% (${divYield.basis}) — ${divYield.note}`);
 
     await sleep(1100); // Finnhub free = 60/min, so ~1 call/sec is safe
   }
@@ -1588,7 +1680,10 @@ const UBER_AV_SUPPLY_STALE_DAYS    = 90;
 // acceptance period 2026-08-27 → 2026-11-05 24:00 Frankfurt; minimum 50% + 1
 // share including Uber's ~24.77% held stake; settlement expected H2 2027 after
 // merger-control clearances. Update when the acceptance result is published.
-const UBER_DH_OFFER_STATE    = "acceptance_period";
+// v4.24 — RESULT PUBLISHED 2026-11-27: about 87.13% of Delivery Hero's share
+// capital after the additional acceptance period ended 2026-11-24 — threshold
+// met, clearances outstanding, completion expected H2 2027.
+const UBER_DH_OFFER_STATE    = "regulatory_review";
 const UBER_DH_ACCEPTANCE_END = "2026-11-05";
 
 // The Q3 2026 print removes Q3 2025 — and its $4.9B tax valuation-allowance
@@ -2092,17 +2187,24 @@ async function fetchCVXHistoricalReturns() {
 //   0% ≤ … ≤ +10%                        → "moderation" (25/40/35)
 //   < 0%                                  → "digestion"  (15/30/55)
 // Missing or stale driver → null regime, driver_missing TRUE (base 20/35/45).
-const NVDA_LAST_REPORTED_QUARTER      = "Q2 FY27";
-const NVDA_LAST_REPORTED_QUARTER_END  = "2026-07-26";
-const NVDA_LAST_REPORTED_REVENUE_BUSD = 96.22;   // press release 2026-08-26
-const NVDA_PRIOR_GUIDE_MID_BUSD       = 91.0;    // the guide Q2 FY27 was measured against → beat +5.7%
-const NVDA_NEXT_Q_GUIDE_MID_BUSD      = 108.0;   // Q3 FY27 guide, ±2%
-const NVDA_LAST_GROSS_MARGIN_PCT      = 75.0;    // Q2 FY27, GAAP = non-GAAP
-const NVDA_GROSS_MARGIN_GUIDE_PCT     = 74.0;    // Q3 FY27 guide, ±50bp — the first guide-down of the cycle (memory scarcity)
-const NVDA_GUIDE_AS_OF_PRINT          = "2026-08-26";  // the print these numbers came from
-const NVDA_NEXT_PRINT_DATE            = "2026-11-17";  // Q3 FY27, AFTER the close — CONFIRMED by NVIDIA
-const NVDA_PRINT_REACTION_DATE        = "2026-11-18";  // first session after the print — excluded from the air-pocket screen
-const NVDA_BEAT_VS_GUIDE_AVG_PCT      = 8.1;     // running average beat over the 14-quarter streak
+// v4.24: growth is measured on revenue PER WEEK. Set BOTH week counts at every
+// print — 13 and 13 unless NVIDIA says a quarter "includes an additional
+// week", in which case that side is 14 (and it becomes the 14 on the other
+// side one print later).
+const NVDA_LAST_REPORTED_QUARTER      = "Q3 FY27";
+const NVDA_LAST_REPORTED_QUARTER_END  = "2026-10-25";
+const NVDA_LAST_REPORTED_QUARTER_WEEKS = 13;     // v4.24 — weeks in the quarter just reported
+const NVDA_LAST_REPORTED_REVENUE_BUSD = 115.84;  // press release 2026-11-17 ($115,844M)
+const NVDA_PRIOR_GUIDE_MID_BUSD       = 108.0;   // the guide Q3 FY27 was measured against → beat +7.3%
+const NVDA_NEXT_Q_GUIDE_MID_BUSD      = 130.0;   // Q4 FY27 guide, ±3% — a 14-WEEK quarter ("includes an additional week")
+const NVDA_NEXT_Q_WEEKS               = 14;      // v4.24 — weeks in the guided quarter (Q4 FY27 ends 2027-01-31); 13 in a normal quarter
+const NVDA_LAST_GROSS_MARGIN_PCT      = 74.9;    // Q3 FY27 non-GAAP (GAAP 74.8) — above the 74.0 it had guided
+const NVDA_GROSS_MARGIN_GUIDE_PCT     = 71.5;    // Q4 FY27 guide 71.0–72.0, GAAP and non-GAAP — the second guide-down, below the 73 intact line
+const NVDA_GUIDE_AS_OF_PRINT          = "2026-11-17";  // the print these numbers came from
+const NVDA_NEXT_PRINT_DATE            = "2027-02-24";  // Q4 FY27 — ⚠ PLACEHOLDER: NOT announced by NVIDIA as of 2026-12-27 (see the v4.24 header). Replace when it is.
+const NVDA_NEXT_PRINT_CONFIRMED       = false;         // v4.24 — set true once NVIDIA announces the date; the prompt line labels the date a placeholder until then
+const NVDA_PRINT_REACTION_DATE        = "2027-02-25";  // first session after the placeholder print date — replace with it
+const NVDA_BEAT_VS_GUIDE_AVG_PCT      = 8.0;     // running average beat over the 15-quarter streak
 const NVDA_BEAT_INFLECTION_PCT        = 3.0;     // a beat under this (or a miss) = inflection flag
 const NVDA_REGIME_EXPANSION_MIN_PCT   = 10;
 const NVDA_REGIME_DIGESTION_MAX_PCT   = 0;
@@ -2123,15 +2225,22 @@ function nvdaCycleRegime(todayISO, cfg = {}) {
   const guide = cfg.nextGuide   ?? NVDA_NEXT_Q_GUIDE_MID_BUSD;
   const asOf  = cfg.asOfPrint   ?? NVDA_GUIDE_AS_OF_PRINT;
   const next  = cfg.nextPrint   ?? NVDA_NEXT_PRINT_DATE;
-  const base = { guided_sequential_growth_pct: null, cycle_regime: null, regime_direction: "none", driver_missing: true, driver_stale: false, config_invalid: false };
-  if (!(last > 0) || !(guide > 0)) return { ...base, config_invalid: true };
+  // v4.24: weeks in each quarter — the comparison is revenue PER WEEK, so a
+  // 14-week quarter on either side cannot fake an expansion or a digestion.
+  const lastWeeks = cfg.lastWeeks ?? NVDA_LAST_REPORTED_QUARTER_WEEKS;
+  const nextWeeks = cfg.nextWeeks ?? NVDA_NEXT_Q_WEEKS;
+  const base = { guided_sequential_growth_pct: null, guided_sequential_growth_raw_pct: null, cycle_regime: null, regime_direction: "none", driver_missing: true, driver_stale: false, config_invalid: false };
+  if (!(last > 0) || !(guide > 0) || !(lastWeeks > 0) || !(nextWeeks > 0)) return { ...base, config_invalid: true };
   if (todayISO > next && asOf < next) return { ...base, driver_stale: true };
-  const g = +((guide / last - 1) * 100).toFixed(1);
+  // (guide / last) × (lastWeeks / nextWeeks): with equal week counts the factor is exactly 1, so the result is v4.23's bit for bit.
+  const g = +(((guide / last) * (lastWeeks / nextWeeks) - 1) * 100).toFixed(1);
+  const raw = +((guide / last - 1) * 100).toFixed(1);   // unadjusted — reported beside the driver, never banded
   const key = g > NVDA_REGIME_EXPANSION_MIN_PCT ? "expansion"
     : g < NVDA_REGIME_DIGESTION_MAX_PCT ? "digestion"
     : "moderation";
   return {
     guided_sequential_growth_pct: g,
+    guided_sequential_growth_raw_pct: raw,
     cycle_regime:     key,
     regime_direction: key === "expansion" ? "high" : key === "digestion" ? "low" : "none",
     driver_missing:   false,
@@ -4624,7 +4733,11 @@ async function main() {
     const regime = nvdaCycleRegime(todayISO);
     const daysToPrint = nvdaDaysBetween(todayISO, NVDA_NEXT_PRINT_DATE);
     output.NVDA.cycle_regime = {
-      guided_sequential_growth_pct: regime.guided_sequential_growth_pct,
+      guided_sequential_growth_pct: regime.guided_sequential_growth_pct,       // v4.24: PER WEEK
+      guided_sequential_growth_raw_pct: regime.guided_sequential_growth_raw_pct, // v4.24: unadjusted, context only
+      last_reported_quarter_weeks:  NVDA_LAST_REPORTED_QUARTER_WEEKS,
+      next_quarter_weeks:           NVDA_NEXT_Q_WEEKS,
+      next_print_confirmed:         NVDA_NEXT_PRINT_CONFIRMED,
       cycle_regime:                 regime.cycle_regime,
       regime_direction:             regime.regime_direction,
       driver_missing:               regime.driver_missing,
@@ -4641,12 +4754,12 @@ async function main() {
       driver_source:                "per_print_config (press release; reviewed 4x/yr on print dates)",
     };
     if (regime.config_invalid) {
-      console.log(`  NVDA cycle regime: ✗ INVALID CONFIG — NVDA_LAST_REPORTED_REVENUE_BUSD / NVDA_NEXT_Q_GUIDE_MID_BUSD must both be > 0. Emitting null (engine falls back to the base triple). Fix the constants.`);
+      console.log(`  NVDA cycle regime: ✗ INVALID CONFIG — NVDA_LAST_REPORTED_REVENUE_BUSD / NVDA_NEXT_Q_GUIDE_MID_BUSD and both week counts must be > 0. Emitting null (engine falls back to the base triple). Fix the constants.`);
     } else if (regime.driver_stale) {
       console.log(`  NVDA cycle regime: ✗ STALE CONFIG — the ${NVDA_NEXT_PRINT_DATE} print has passed (${-daysToPrint}d ago) but NVDA_GUIDE_AS_OF_PRINT still reads ${NVDA_GUIDE_AS_OF_PRINT}.`);
       console.log(`  NVDA    Emitting the driver NULL — NVDA scores on the base triple (20/35/45) until the four per-print numbers, the as-of date and the next print / reaction dates are updated. It does NOT keep scoring the old regime.`);
     } else {
-      console.log(`  NVDA cycle regime: guide $${NVDA_NEXT_Q_GUIDE_MID_BUSD}B vs last reported $${NVDA_LAST_REPORTED_REVENUE_BUSD}B (${NVDA_LAST_REPORTED_QUARTER}) = ${regime.guided_sequential_growth_pct >= 0 ? "+" : ""}${regime.guided_sequential_growth_pct}% sequential → ${regime.cycle_regime.toUpperCase()} | next print ${NVDA_NEXT_PRINT_DATE} (${daysToPrint}d)${output.NVDA.cycle_regime.earnings_window_active ? " — EARNINGS WINDOW ACTIVE, half-size tactical" : ""}`);
+      console.log(`  NVDA cycle regime: guide $${NVDA_NEXT_Q_GUIDE_MID_BUSD}B vs last reported $${NVDA_LAST_REPORTED_REVENUE_BUSD}B (${NVDA_LAST_REPORTED_QUARTER}) = ${regime.guided_sequential_growth_pct >= 0 ? "+" : ""}${regime.guided_sequential_growth_pct}% sequential → ${regime.cycle_regime.toUpperCase()} | next print ${NVDA_NEXT_PRINT_DATE} (${daysToPrint}d)${output.NVDA.cycle_regime.earnings_window_active ? " — EARNINGS WINDOW ACTIVE, half-size tactical" : ""} [per week: ${NVDA_NEXT_Q_WEEKS} wks guided vs ${NVDA_LAST_REPORTED_QUARTER_WEEKS} reported; unadjusted ${regime.guided_sequential_growth_raw_pct >= 0 ? "+" : ""}${regime.guided_sequential_growth_raw_pct}%]`);
     }
 
     // ── Capex coverage (the strategic lens — computed from SEC filings) ─────
@@ -4869,7 +4982,7 @@ async function main() {
     console.log(`  NVDA v1 sourced: ${nvdaCoverageList.length > 0 ? nvdaCoverageList.join(", ") : "(none)"} | pending external data: Data Center growth + Hyperscale/ACIE split (share capture), capex-guide trajectory, Rubin share, inventory + DSO, equity gains + GAAP NI (clean trailing PE), FY1/FY2 consensus (forward PEG), forward twin PE, TTM FCF, buybacks + diluted share count, financed demand, China, Taiwan classification`);
     console.log(`  NVDA ⚠ GAAP trailing P/E is EQUITY-GAINS CONTAMINATED and the FY2 forward P/E is a PEAK-CYCLE number — neither scored on its own; downstream routes to the capex coverage ratio through the cycle gate`);
     if (output.NVDA.cycle_regime.earnings_window_active) {
-      console.log(`  NVDA ⚠ EARNINGS WINDOW: Q3 FY27 prints ${NVDA_NEXT_PRINT_DATE} after the close (${daysToPrint}d) — halve tactical conviction; the Q4 guide resets the cycle regime first, then gross margin vs ${NVDA_GROSS_MARGIN_GUIDE_PCT}%, then coverage on the hyperscalers' Q3 filings`);
+      console.log(`  NVDA ⚠ EARNINGS WINDOW: the next print is ${NVDA_NEXT_PRINT_DATE} after the close (${daysToPrint}d) — halve tactical conviction; the new guide resets the cycle regime first (per week), then gross margin vs ${NVDA_GROSS_MARGIN_GUIDE_PCT}%, then coverage on the hyperscalers' latest filings`);
     }
   }
 
