@@ -1,6 +1,30 @@
 #!/usr/bin/env node
-// calibration-loader.mjs v1.3 — Loads signal accuracy data and yesterday's snapshot
+// calibration-loader.mjs v1.4 — Loads signal accuracy data and yesterday's snapshot
 // for injection into the LLM qualitative prompt.
+//
+// v1.4 (December 2026): EPISODE-LEVEL TRACK RECORD — signal-accuracy v3.0 sync.
+//   The "YOUR HISTORICAL ACCURACY" block handed the LLM a hit rate counted in
+//   signal-DAYS at one primary window. Consecutive days on the same signal
+//   share one forward window, so a single losing run read as many independent
+//   failures — the UBER review of 2026-12-25 cites "my positional BUY hit 0/18"
+//   for what was ONE entry. (The block also paired the summed n of the BUY and
+//   STRONG_BUY buckets with the hit rate of whichever bucket iterated last.)
+//   v1.4 reads signal-accuracy v3.0's `scoreboard` instead:
+//   • Per holding: independent EPISODES (non-overlapping entries), how many
+//     beat the same-day book, the mean direction-signed excess return and its
+//     95% interval. Below scoreboard.config.symbol_min_episodes the numbers
+//     are WITHHELD and the line says so explicitly — following the v1.3
+//     principle that silence is indistinguishable from "nothing to report".
+//   • Portfolio-wide: each layer's verdict ("edge" / "no detectable edge" /
+//     "too few bets") with episodes, edge and interval, replacing the
+//     STRONG/MODERATE/WEAK/POOR letter grade. The old POOR warning now fires
+//     only when a layer is WRONG-SIGNED (interval wholly below zero).
+//   FULLY BACKWARD-COMPATIBLE: when accuracy.json carries no `scoreboard`
+//   (signal-accuracy ≤ v2.0), both sections fall through to the exact v1.3
+//   text, so this file can be deployed before or after signal-accuracy v3.0.
+//   loadCalibration() additionally returns `scoreboard` (null when absent) for
+//   generate-signals' email table. Yesterday's-scores, streak, confidence and
+//   temporal-z logic are UNCHANGED.
 //
 // v1.2 (July 2026): TEMPORAL Z SUPPORT for calibration-v2.mjs / generate-signals
 // v8.2.0. Three additive exports, no changes to existing functions:
@@ -271,6 +295,7 @@ export function loadCalibration() {
     reliability: null,     // { tactical: { grade, hit_rate }, ... }
     bySymbol: null,        // { SYM: { tactical: { BUY: { fwd_5d: { hit_rate } } } } }
     streaks: null,         // { SYM: { current_role, streak_days } }
+    scoreboard: null,      // v1.4: signal-accuracy v3.0 evidence block — { layers, by_symbol, config, sample } or null
   };
 
   if (!existsSync(ACCURACY_PATH)) {
@@ -287,6 +312,7 @@ export function loadCalibration() {
     result.reliability = data.reliability || null;
     result.bySymbol = data.bySymbol || null;
     result.streaks = data.streaks || null;
+    result.scoreboard = data.scoreboard || null;   // v1.4
 
     console.log(`  [calibration] Loaded: ${result.totalDays} days of history, yesterday=${result.yesterday?.date || "none"}`);
     return result;
@@ -352,9 +378,35 @@ export function buildCalibrationBlock(symbol, calibration, currentPrice) {
   ${streak.streak_days >= 5 ? "⚠️ Extended streak — verify the thesis hasn't gone stale." : ""}`);
   }
 
-  // ── Hit rate history ──
+  // ── Track record ──
+  // v1.4: episode-level evidence from signal-accuracy v3.0 when present; the
+  // v1.3 signal-day hit rates only as a fallback for an older accuracy.json.
+  const signedPct = (v) => `${v > 0 ? "+" : ""}${(+v).toFixed(2)}%`;
+  const scoreboard = calibration.scoreboard?.layers ? calibration.scoreboard : null;
   const symAccuracy = calibration.bySymbol?.[symbol];
-  if (symAccuracy) {
+  if (scoreboard) {
+    const symRecord = scoreboard.by_symbol?.[symbol];
+    const minEpisodes = scoreboard.config?.symbol_min_episodes ?? 8;
+    const lines = [];
+    for (const layer of ["tactical", "positional", "strategic", "composite"]) {
+      const rec = symRecord?.[layer];
+      if (!rec) continue;
+      for (const [side, label] of [["buy", "BUY"], ["sell", "SELL/TRIM"]]) {
+        const d = rec[side];
+        if (!d) continue;
+        if (d.sufficient && Array.isArray(d.edge_ci95_pct) && d.edge_pct != null) {
+          lines.push(`  ${layer} ${label}: ${d.episodes} independent episodes, ${d.beat_book} beat the book — mean edge ${signedPct(d.edge_pct)} over ${rec.window_days}d (95% interval ${signedPct(d.edge_ci95_pct[0])} to ${signedPct(d.edge_ci95_pct[1])})`);
+        } else {
+          lines.push(`  ${layer} ${label}: ${d.episodes} independent episode${d.episodes === 1 ? "" : "s"} — too few to draw on (needs ${minEpisodes}). Infer no track record for this layer.`);
+        }
+      }
+    }
+    if (lines.length > 0) {
+      parts.push(`YOUR TRACK RECORD FOR ${symbol} (independent episodes, NOT signal-days):
+${lines.join("\n")}
+  An episode is one non-overlapping entry — consecutive days on the same signal are ONE bet, not many. "Edge" is the return in excess of the same-day book average, signed so that positive means the signal was right. An interval that spans zero is evidence of nothing in either direction.`);
+    }
+  } else if (symAccuracy) {
     const layerSummaries = [];
 
     for (const [layer, buckets] of Object.entries(symAccuracy)) {
@@ -388,8 +440,24 @@ export function buildCalibrationBlock(symbol, calibration, currentPrice) {
     }
   }
 
-  // ── Portfolio-wide reliability ──
-  if (calibration.reliability) {
+  // ── Portfolio-wide evidence ──
+  // v1.4: verdicts from the scoreboard when present; v1.3 letter grades otherwise.
+  if (scoreboard) {
+    const bits = [];
+    const wrongSigned = [];
+    for (const [layer, L] of Object.entries(scoreboard.layers)) {
+      const a = L.all || {};
+      const ci = Array.isArray(a.edge_ci95_pct) ? a.edge_ci95_pct : null;
+      bits.push(`${layer}=${L.verdict_label} (${a.episodes ?? 0} episodes${a.edge_pct != null ? `, edge ${signedPct(a.edge_pct)}` : ""}${ci ? `, 95% interval ${signedPct(ci[0])} to ${signedPct(ci[1])}` : ""})`);
+      if (L.wrong_signed) wrongSigned.push(layer);
+    }
+    if (bits.length > 0) {
+      parts.push(`PORTFOLIO-WIDE LAYER EVIDENCE: ${bits.join("; ")}
+  "no detectable edge" and "too few bets" mean UNPROVEN, not wrong — neither is a reason to lean with or against a layer.${wrongSigned.length > 0
+    ? `\n  ⚠️ WRONG-SIGNED: ${wrongSigned.join(", ")} — the interval sits wholly below zero, so these signals have pointed the wrong way. Re-examine the reasoning behind that layer before repeating it.`
+    : ""}`);
+    }
+  } else if (calibration.reliability) {
     const grades = [];
     for (const [layer, r] of Object.entries(calibration.reliability)) {
       if (r.grade && r.grade !== "INSUFFICIENT_DATA") {
